@@ -1,0 +1,169 @@
+"""Exercise the production build against an isolated, temporary SQLite database."""
+
+import os
+import secrets
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from io import BytesIO
+from pathlib import Path
+
+import httpx
+from docx import Document
+from playwright.sync_api import sync_playwright
+
+
+def run(base, token):
+    with sync_playwright() as p:
+        b = p.chromium.launch(
+            executable_path=shutil.which("chromium"), args=["--no-sandbox"]
+        )
+        page = b.new_page(
+            viewport={"width": 1366, "height": 940},
+            permissions=["clipboard-read", "clipboard-write"],
+        )
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(f"{base}")
+
+        def click(t):
+            page.get_by_role("button", name=t, exact=True).first.click(timeout=30000)
+
+        page.locator("input[type=password]").fill(token)
+        click("Open workspace")
+        click("My Profile")
+        doc = Document()
+        for s in [
+            "Test Student",
+            "test@example.org",
+            "Education: B.Tech",
+            "Skills: Python, Git, SQL",
+            "Projects: SQL app",
+        ]:
+            doc.add_paragraph(s)
+        buf = BytesIO()
+        doc.save(buf)
+        page.locator("[type=file]").set_input_files(
+            {
+                "name": "test.docx",
+                "mimeType": "application/octet-stream",
+                "buffer": buf.getvalue(),
+            }
+        )
+        page.get_by_text("Master file", exact=False).wait_for(timeout=30000)
+        click("Job Discovery")
+        click("Add job")
+        for k, v in dict(
+            title="Python Developer",
+            company="Example",
+            location="Hyderabad",
+            description="Entry level. Python Git SQL",
+        ).items():
+            page.locator(f"[name={k}]").fill(v)
+        page.locator(".dialog .primary").click()
+        click("Tailor resume")
+        click("Generate resume")
+        with page.expect_download(timeout=60000) as dl:
+            page.get_by_text("Download PDF").click()
+        assert Path(dl.value.path()).read_bytes().startswith(b"%PDF")
+        click("My Connections")
+        page.locator("[type=file]").set_input_files(
+            {
+                "name": "Connections.csv",
+                "mimeType": "text/csv",
+                "buffer": b"First Name,Last Name,Company,Position,URL\nPriya,Rao,Example,Engineer,https://www.linkedin.com/in/example",
+            }
+        )
+        click("View jobs")
+        click("Generate message")
+        click("Copy message")
+        assert "Priya" in page.evaluate("navigator.clipboard.readText()")
+        assert (
+            page.locator("a", has_text="Open LinkedIn profile").get_attribute("href")
+            == "https://www.linkedin.com/in/example"
+        )
+        click("Application Tracker")
+        click("Track job")
+        page.locator("select[name=status]").select_option("Applied")
+        page.locator("select[name=resume]").select_option(index=1)
+        click("Save status")
+        page.locator(".track").wait_for()
+        assert "Applied" in page.locator(".track").inner_text()
+        for w in [390, 1100]:
+            page.set_viewport_size(dict(width=w, height=900))
+            for route in [
+                "dashboard",
+                "profile",
+                "jobs",
+                "details/1",
+                "resumes/1",
+                "connections",
+                "referrals/1",
+                "tracker",
+                "integrations",
+            ]:
+                page.goto(f"{base}/#" + route)
+                page.wait_for_timeout(180)
+                if page.evaluate("document.body.scrollWidth>innerWidth"):
+                    errors.append([w, route])
+        assert not errors, errors
+        print("Passed private browser journey and viewport checks")
+
+
+if __name__ == "__main__":
+    if not Path("frontend/dist/index.html").is_file():
+        raise SystemExit("Build the frontend first")
+    import base64
+
+    with tempfile.TemporaryDirectory() as temp:
+        token = secrets.token_urlsafe(32)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        env = dict(
+            os.environ,
+            DATABASE_URL=f"sqlite:///{temp}/browser.db",
+            APP_TOKEN=token,
+            MCP_TOKEN=secrets.token_urlsafe(32),
+            TOKEN_KEY=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
+            BASE_URL=base,
+            MCP_ISSUER="",
+            GOOGLE_CLIENT_ID="",
+            GOOGLE_CLIENT_SECRET="",
+            AI_PROVIDER="local",
+            DEMO="false",
+            IMAP_HOST="",
+        )
+        subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True
+        )
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "backend.app.main:app",
+                "--port",
+                str(port),
+                "--no-access-log",
+            ],
+            env=env,
+        )
+        try:
+            for _ in range(120):
+                if process.poll() is not None:
+                    raise RuntimeError("Startup failed")
+                try:
+                    if httpx.get(base + "/health").is_success:
+                        break
+                except httpx.TransportError:
+                    pass
+                time.sleep(0.5)
+            run(base, token)
+        finally:
+            process.terminate()
+            process.wait(timeout=30)
