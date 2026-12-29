@@ -112,3 +112,27 @@ The local start and pytest commands above apply throughout. The UI build is need
 - Company matching uses the uploaded company field. Employment may have changed. Legal name differences may require manual review. LinkedIn messaging, application submission and opening external sites remain manual.
 - Google side effects cannot be rolled back with the SQL transaction. Check Drive before retrying an ambiguous upload failure. The app remembers permissions granted through its own interface only.
 - HTTP retries are bounded for transient reads. The app avoids replaying ambiguous Drive creation requests. Query strings can contain OAuth codes, so keep access logging disabled as shown.
+
+## Separate accounts for a small group
+
+The default deployment still serves one owner. The admin launcher gives each person a separate FastAPI process, database, login token, encryption key, MCP credentials and browser hostname. The same code serves every instance. This is an instance-per-user design with manual provisioning. Only a trusted administrator should have shell, Docker or filesystem access. Anyone with access to the server account can read all instance secrets.
+
+From the repository root, activate the Python environment and install backend requirements as in the SQLite instructions. For two example users, run the following once.
+
+```sh
+source .venv/bin/activate
+python instances.py create alice --port 3101
+python instances.py create bob --port 3102
+python instances.py check alice
+python instances.py check bob
+python instances.py up alice
+python instances.py up bob
+```
+
+The check and up commands use Docker Compose v2. Each account has a separate Compose project, private network, database password and PostgreSQL volume. Open http://alice.localhost:3101 and http://bob.localhost:3102 on the server computer. Use distinct hostnames because browsers share cookies across ports on the same host. For SQLite instead, build the UI once, then use `python instances.py local alice` and `python instances.py local bob` in separate terminals. SQLite and Compose data are independent.
+
+- Private files are under storage/instances/ACCOUNT/.env with mode 600. The directory has mode 700. Share only that person's APP_TOKEN over a private channel. Keep the file, database credentials and encryption key on the server. Keep the separate MCP_TOKEN in a secure client credential store for local use.
+- Each instance requires its own integration configuration. For remote access, use a distinct HTTPS hostname per instance and route it to that instance's loopback port only. Set BASE_URL to the public origin. Pin the correct MCP_SUBJECT for each account, set the correct OAuth audience and register each Google callback. Each owner connects their own Google account. Configure rate limits and TLS before exposing the service.
+- Rotate APP_TOKEN or MCP_TOKEN by replacing only that value with a fresh random secret and restarting the instance. Keep TOKEN_KEY stable for existing encrypted credentials. Run `python instances.py down alice` to stop Alice's containers and retain her volume. Never reassign a previous account ID to another person.
+- Run `python -m scripts.check_isolation` to validate two temporary Compose configurations and test two live SQLite backends. It uses synthetic credentials and profiles and checks cross-account token and cookie rejection.
+- Self-service signup, password recovery, MFA, automatic user provisioning and a shared database with row-level authorization remain future work. Do not reuse one database across these instances.
