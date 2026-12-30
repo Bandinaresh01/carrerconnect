@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     demo: bool = False
     database_url: str = "sqlite:///storage/career.db"
     base_url: str = "http://localhost:3000"
+    cors_allowed_origins: str = ""
     ai_provider: Literal["local", "ollama", "openai"] = "local"
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"
