@@ -6,12 +6,13 @@ databases:
     region: singapore
     ipAllowList: []
 
-  - name: careerconnect-redis
+services:
+  - type: keyvalue
+    name: careerconnect-redis
     plan: starter
     region: singapore
     maxmemoryPolicy: noeviction
 
-services:
   - type: web
     name: careerconnect-api
     runtime: python
