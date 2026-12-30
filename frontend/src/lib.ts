@@ -181,7 +181,7 @@ export function ago(s: string) {
 const API_BASE = (
   (import.meta as ImportMeta & { env?: { VITE_API_URL?: string } }).env
     ?.VITE_API_URL || "/api"
-).replace(/\\/$/, "");
+).replace(/\/$/, "");
 
 export async function request(
   path: string,
