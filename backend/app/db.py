@@ -114,6 +114,24 @@ class Account(Base):
     subject: Mapped[str | None] = mapped_column(unique=True)
 
 
+class LinkedIdentity(Base):
+    __tablename__ = "linkedin_identities"
+    account: Mapped[str] = mapped_column(primary_key=True)
+    subject: Mapped[str] = mapped_column(unique=True)
+    grant: Mapped[str] = mapped_column(Text)
+    expires: Mapped[int]
+
+
+class LinkedFlow(Base):
+    __tablename__ = "linkedin_flows"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    browser: Mapped[str]
+    account: Mapped[str]
+    binding: Mapped[str]
+    purpose: Mapped[str]
+    expires: Mapped[int] = mapped_column(index=True)
+
+
 class Login(Base):
     __tablename__ = "sessions"
     id: Mapped[str] = mapped_column(primary_key=True)

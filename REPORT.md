@@ -19,7 +19,7 @@ Backup job ── pg_dump ── encrypted volume ── operator-managed offsit
 
 | Location | Responsibilities |
 |---|---|
-| frontend/src/main.tsx, accounts.tsx, visuals.tsx, lib.ts, style.css | Dashboard, registration, job and referral workflows, account controls, HTTP client, components and responsive styling |
+| frontend/src/main.tsx, linkedin.tsx, accounts.tsx, visuals.tsx, lib.ts, style.css | Dashboard, registration, job and referral workflows, account controls, HTTP client, components and responsive styling |
 | backend/app/main.py, auth.py, config.py, tenancy.py, db.py | REST, sessions and roles, managed settings, tenant selection, transactions and schema |
 | backend/app/services | Job normalization, matching, parsing, resume versions, sharing, contacts, invitations, analytics |
 | backend/app/integrations | Public job_sources and boards, restricted model ranking, Drive, Gmail and conditional partner boundary |
@@ -44,7 +44,7 @@ The public schema contains accounts (random 128-bit ID, unique email, Argon2id v
 | shares | Capability, resume ID, provider, format, indexed expiry, revocation and access count |
 | records | Indexed activity type/time, tasks, queue, mail summaries, sharing events, schedules and notifications |
 
-Run `alembic upgrade head`, `alembic current` and `alembic check`. Revision 27d4d43f69eb creates the original tables. 6311a0b0fbd1 adds identity, activities, links, tracker fields and indexes. c36158e12168 adds a unique indexed personal API key digest. Verified accounts receive current tenant tables during provisioning. See [the runbook](PRODUCTION.md) before evolving populated schemas.
+Run `alembic upgrade head`, `alembic current` and `alembic check`. Revision 27d4d43f69eb creates the original tables. 6311a0b0fbd1 adds identity, activities, links, tracker fields and indexes. c36158e12168 adds a unique indexed personal API key digest. Revision 3ac29961ae7f adds linkedin_identities and linkedin_flows to the control schema. Verified accounts receive current tenant tables during provisioning. See [the runbook](PRODUCTION.md) before evolving populated schemas.
 
 Dedicated databases and processes provide separate secrets, backup boundaries and a smaller failure scope with higher operational cost. Shared tables with PostgreSQL row-level security would require tenant keys, tenant-aware constraints and policies across every legacy query. This version uses separate namespaces to preserve the existing single-candidate model. **The database service role can reach multiple schemas.** Application routing is the isolation boundary. This release does not implement RLS or independent database principals for each registered user. Use dedicated instances for independent trust domains. The default workspace response still loads the user's entire job, history, resume metadata and contact collections. Search, activity and contact APIs have pagination. Load-test and paginate the dashboard before large-scale rollout.
 
@@ -64,10 +64,10 @@ Dedicated databases and processes provide separate secrets, backup boundaries an
 | Check | Observed result |
 |---|---|
 | Baseline before edits | 19 pytest tests passed and the two-instance check passed |
-| Final automated suite | 42 tests passed, covering accounts and roles, MFA, keys, tenant boundaries, jobs, matching, parsing, referrals, tracking, sharing, mocked providers, MCP, scheduling and configuration |
-| Browser with compiled React and temporary SQLite | Passed signup, local email verification, sign-in and global sign-out. Then passed the legacy owner journey through DOCX upload, manual job, PDF download, contacts, referral regeneration, queue, manual status and tracker. Checked widths of 390 and 1100 pixels. |
+| Final automated suite | 49 tests passed, covering LinkedIn identity and manual outreach, accounts and roles, MFA, keys, tenant boundaries, jobs, matching, parsing, referrals, tracking, sharing, mocked providers, MCP, scheduling and configuration |
+| Browser with compiled React and temporary SQLite | Passed signup, local email verification, sign-in and global sign-out. Then passed the legacy owner journey through DOCX upload, manual job, PDF download, contacts, referral regeneration, queue, manual status and tracker. Checked widths of 390 and 1100 pixels, including all six LinkedIn views, job save, skill matching and a manual request handoff. |
 | Two separate loopback backends | Cross-user REST, owner cookies and MCP checks passed |
-| PostgreSQL 16 | Migrations and model comparison passed. Two tenant schemas passed 40 concurrent database reads and 20 authenticated API reads. Restored a pg_dump into a different database and verified both vault markers. |
+| PostgreSQL 16 | Before the LinkedIn update, migrations and model comparison passed. Two tenant schemas passed 40 concurrent database reads and 20 authenticated API reads. Restored a pg_dump into a different database and verified both vault markers. |
 | Redis and Celery | A real broker and worker completed a local search task. Additional tests cover duplicate execution, account-mail handoff, resume processing and reminders with Gmail unavailable. |
 | Static checks | TypeScript/Vite build, Ruff, Alembic check, shell syntax and Compose configuration for local, worker and production files passed. No full deployment of the updated production image was run. |
 | Dependency review | npm audit reported zero findings. pip-audit identified Pillow 13.0.0, CVE-2026-137940, with no fix version listed. The configured index offered no newer version. Recheck and resolve before public launch. CI includes a dependency gate and may fail until resolved. |
@@ -80,9 +80,10 @@ These are functional and configuration checks. A third-party security assessment
 |---|---|
 | Stripe and Meesho | Public Greenhouse and Lever responses validated at check time. Stripe returned 719 records, 42 India location matches and 8 early-career keyword matches among those. Meesho returned 62, 57 and 14 respectively. Counts vary. This verifies feed retrieval, not individual eligibility. |
 | Ashby, additional ATS boards and Adzuna | Generic public ATS support. Supply the employer board slug. Adzuna India uses an authorized key and the first results page. Its response handling was tested with a mock. Check license and quotas. |
-| LinkedIn, Naukri, Indeed, Foundit, Internshala, Google Careers, Microsoft Careers and Amazon Careers | User-entered listings or supported Gmail alert links only. No direct site search, private scraping or browser automation. The Gmail parser checks up to 40 matching messages from 30 days. It imports complete labeled HTML links and leaves ambiguous links for review. Broad host labels are hints. Alerts and manual records are unverified. |
+| LinkedIn, Naukri, Indeed, Foundit, Internshala, Google Careers, Microsoft Careers and Amazon Careers | User-entered listings or supported Gmail alert links. LinkedIn also provides a filtered search handoff in the dashboard. No direct site search, private scraping or browser automation. The Gmail parser checks up to 40 matching messages from 30 days. It imports complete labeled HTML links and leaves ambiguous links for review. Broad host labels are hints. Alerts and manual records are unverified. |
 | Availability | Nonempty complete public ATS feeds update last verification and flag missing records. Failed or partial searches do not prove expiry. Adzuna, email and manual listings need individual review. Salary, requirements and dates can be missing. |
 | Google, SMTP, Drive, Gmail and S3/R2 | Provider clients implemented. Local email files and mocked integrations tested. Configure real sender and domain, Google scopes, test users, private bucket or Drive, and HTTPS. Verify uploads, refresh, access, revocation and draft creation in staging. No live provider write was performed. |
+| LinkedIn identity | [OpenID Connect setup](LINKEDIN.md). Official discovery metadata checked. Mocked signed token, UserInfo, account binding, MFA, disconnect and expiry tests passed. A live developer app and account consent are still required. |
 | LinkedIn invitations | Manual queue and status tracking work. Conditional adapter requires an approved client, agreement, grant, valid OAuth, authorized member ID, consent and confirmation. No client or live endpoint is enabled. Obtain formal approval and implement the contracted SDK binding before using this path. |
 | ChatGPT and AI | 17 MCP tools registered. Tested local HTTP, account keys and simulated signed OAuth claims. Configure an external issuer and actual ChatGPT connector, then verify two accounts. AI ranking defaults to local. No paid model or live ChatGPT connection was used. |
 

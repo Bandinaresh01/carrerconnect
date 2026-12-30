@@ -113,6 +113,13 @@ def configuration(name):
             raise ValueError(
                 "Each account needs independent credentials, host and port"
             )
+    # Older instance files predate LinkedIn. Never inherit the root app's grant settings.
+    for key in (
+        "LINKEDIN_CLIENT_ID",
+        "LINKEDIN_CLIENT_SECRET",
+        "LINKEDIN_REDIRECT_URI",
+    ):
+        data.setdefault(key, "")
     return data
 
 

@@ -126,6 +126,7 @@ export type State = {
   tasks: { action: string; status: string }[];
   settings: {
     member: boolean;
+    linkedin: boolean;
     gmail: boolean;
     drafts: boolean;
     storage: string;

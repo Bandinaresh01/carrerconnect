@@ -23,6 +23,7 @@ def deliver(db, key, *, client=None, consent=False):
     row = require(db, Record, key)
     if (
         row.kind != "invitation"
+        or row.data.get("manual_only")
         or row.data["state"] != "Pending"
         or len(row.data["message"]) > 200
     ):

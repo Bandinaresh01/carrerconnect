@@ -177,10 +177,14 @@ def prepare(db, data):
 
 
 def sent(db, key):
-    row = require(db, Record, key)
+    row = db.get(Record, key, with_for_update=True)
+    if not row:
+        raise ValueError("No pending invitation")
     if row.kind != "invitation" or row.data["state"] != "Pending":
         raise ValueError("No pending invitation")
     row.data = {**row.data, "state": "Sent", "sent": now()}
+    if not row.data["job_id"]:
+        return row.data
     track(
         db,
         Update(

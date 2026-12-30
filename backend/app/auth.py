@@ -19,7 +19,7 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import delete, select
 
 from .config import settings
-from .db import Account, Audit, Login, Session, Window
+from .db import Account, Audit, LinkedFlow, LinkedIdentity, Login, Session, Window
 from .tenancy import provision
 
 router = APIRouter(prefix="/api/auth")
@@ -227,6 +227,7 @@ def finish(kind: Literal["verify", "reset"], data: Proof):
             user.connector = None
             user.api_key = None
             db.execute(delete(Login).where(Login.account == user.id))
+            db.execute(delete(LinkedFlow).where(LinkedFlow.account == user.id))
         else:
             provision(db, user.id)
             user.verified = True
@@ -320,6 +321,8 @@ def security(
     with Session.begin() as db:
         u = db.get(Account, identify(req, db).id, with_for_update=True)
         db.add(Audit(actor=u.id, action=action))
+        if action in ("logout-all", "activate", "disable"):
+            db.execute(delete(LinkedFlow).where(LinkedFlow.account == u.id))
         if action == "logout-all":
             db.execute(delete(Login).where(Login.account == u.id))
             response.delete_cookie("session")
@@ -369,6 +372,9 @@ def security(
             u.connector = None
         if action == "delete":
             db.execute(delete(Login).where(Login.account == u.id))
+
+            db.execute(delete(LinkedIdentity).where(LinkedIdentity.account == u.id))
+            db.execute(delete(LinkedFlow).where(LinkedFlow.account == u.id))
             destroy(db, u.id)
             db.delete(u)
             response.delete_cookie("session")
@@ -389,7 +395,10 @@ def audit(req: Request):
 
 @router.get("/options")
 def options():
+    from .integrations.linkedin import configured
+
     return {
+        "linkedin": configured(),
         "registration": settings.registration,
         "google": bool(settings.google_client_id and settings.google_client_secret),
     }

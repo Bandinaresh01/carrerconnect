@@ -1,32 +1,6 @@
 import pyotp
-import pytest
 
-from backend.app import auth
 from backend.app.config import settings
-
-
-@pytest.fixture
-def signup(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(settings, "tenant_dir", str(tmp_path))
-    messages = []
-    monkeypatch.setattr(auth, "mail", lambda email, kind, token: messages.append(token))
-    client.headers.pop("authorization", None)
-
-    def create(name):
-        client.cookies.clear()
-        credentials = {
-            "email": name + "@example.com",
-            "password": "test password for " + name,
-        }
-        assert client.post("/api/auth/start/register", json=credentials).is_success
-        assert client.post("/api/auth/start/login", json=credentials).status_code == 403
-        assert client.post(
-            "/api/auth/finish/verify", json={"token": messages[-1]}
-        ).is_success
-        assert client.post("/api/auth/start/login", json=credentials).is_success
-        return credentials
-
-    return create, messages
 
 
 def test_registration(client, signup):

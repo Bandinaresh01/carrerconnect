@@ -24,7 +24,15 @@ def tables():
     return [
         t
         for t in Base.metadata.sorted_tables
-        if t.name not in {"accounts", "sessions", "audit", "throttle"}
+        if t.name
+        not in {
+            "accounts",
+            "sessions",
+            "audit",
+            "throttle",
+            "linkedin_identities",
+            "linkedin_flows",
+        }
     ]
 
 

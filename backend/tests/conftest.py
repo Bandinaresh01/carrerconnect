@@ -22,6 +22,9 @@ os.environ.update(
     TOKEN_KEY=Fernet.generate_key().decode(),
     BASE_URL="http://localhost:3000",
     MCP_ISSUER="",
+    LINKEDIN_CLIENT_ID="",
+    LINKEDIN_CLIENT_SECRET="",
+    LINKEDIN_REDIRECT_URI="",
     GOOGLE_CLIENT_ID="",
     GOOGLE_CLIENT_SECRET="",
     AI_PROVIDER="local",
@@ -68,3 +71,28 @@ def client(server):
         {"Authorization": "Bearer " + os.environ["APP_TOKEN"], "X-CareerConnect": "1"}
     )
     return server
+
+
+@pytest.fixture
+def signup(client, monkeypatch):
+    from backend.app import auth
+
+    messages = []
+    monkeypatch.setattr(auth, "mail", lambda email, kind, token: messages.append(token))
+    client.headers.pop("authorization", None)
+
+    def create(name):
+        client.cookies.clear()
+        credentials = {
+            "email": name + "@example.com",
+            "password": "test password for " + name,
+        }
+        assert client.post("/api/auth/start/register", json=credentials).is_success
+        assert client.post("/api/auth/start/login", json=credentials).status_code == 403
+        assert client.post(
+            "/api/auth/finish/verify", json={"token": messages[-1]}
+        ).is_success
+        assert client.post("/api/auth/start/login", json=credentials).is_success
+        return credentials
+
+    return create, messages

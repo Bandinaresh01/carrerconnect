@@ -1135,3 +1135,141 @@ small i {
 .message {
   overflow-wrap: anywhere;
 }
+.li-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  min-width: 0;
+}
+.li-page .tabs {
+  padding: 10px;
+}
+.li-page .tabs button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+}
+.li-page .form {
+  gap: 15px;
+}
+.li-page .form p {
+  font-size: 13.5px;
+}
+.li-grid,
+.li-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.li-fields {
+  gap: 14px;
+}
+.li-identity,
+.li-flex {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+.li-flex {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.li-identity > div,
+.li-identity > span {
+  min-width: 0;
+}
+.li-symbol {
+  display: grid;
+  place-items: center;
+  background: #e4f1ff;
+  color: #0968b4;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+.li-profile {
+  background: linear-gradient(105deg, #fff 45%, #f0f6ff);
+}
+.li-profile p {
+  margin-top: 4px;
+}
+.li-item {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--edge);
+  padding: 20px 0 5px;
+}
+.li-item h3 {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.li-people {
+  max-height: 340px;
+  overflow: auto;
+}
+.li-people button {
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  border-radius: 9px;
+}
+.li-people button:hover {
+  background: #f6f5ff;
+}
+.li-page :is(.primary, .secondary, .link) {
+  white-space: normal;
+}
+.li-page .buttons {
+  gap: 10px;
+}
+@media (max-width: 1150px) {
+  .li-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 850px) {
+  .li-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .li-page .tabs button {
+    padding: 8px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 520px) {
+  .li-page .form {
+    padding: 16px;
+  }
+  .li-page .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .li-page .tabs button {
+    text-align: left;
+  }
+  .li-page .buttons > * {
+    flex: 1 1 auto;
+  }
+  .li-page .buttons {
+    width: 100%;
+  }
+}
+@media (max-width: 1120px) {
+  .intro:has(.li-shortcuts) {
+    flex-wrap: wrap;
+  }
+  .intro .li-shortcuts {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .li-shortcuts :is(.secondary, .primary) {
+    padding: 9px 12px;
+    font-size: 13px;
+    white-space: normal;
+  }
+}

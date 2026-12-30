@@ -57,7 +57,7 @@ def view(job):
     )
 
 
-def store(db, item, verified=False):
+def store(db, item, verified=False, *, replace_manual=False):
     d = item.model_dump()
     if not verified and (not settings.demo or d["source"] != "Sample"):
         d["source"] = job_sources.source_for(d["url"])
@@ -96,12 +96,19 @@ def store(db, item, verified=False):
         else d["url"].split("#")[0]
         or "|".join([d["company"], d["title"], d["location"]]).casefold()
     )
+    if d["source"] == "LinkedIn":
+        from .networking import job_url
+
+        try:
+            key = job_url(d["url"])
+        except ValueError:
+            pass
     fp = hashlib.sha256(key.encode()).hexdigest()
     job = db.scalar(select(Job).filter_by(fingerprint=fp))
     if not job:
         job = Job(fingerprint=fp, data=d)
         db.add(job)
-    elif verified:
+    elif verified or (replace_manual and not job.data.get("verified")):
         job.data = d
     row = candidate(db)
     if row.profile:

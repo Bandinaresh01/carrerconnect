@@ -42,9 +42,9 @@ from .db import (
     require,
     session,
 )
-from .integrations import drive, gmail
+from .integrations import drive, gmail, linkedin
 from .schemas import Input, Preferences, candidate
-from .services import analytics, referrals, sharing
+from .services import analytics, networking, referrals, sharing
 from .services.contacts import company_key, contacts, import_csv
 from .services.jobs import Listing, Search, search, store, view
 from .services.matching import rematch
@@ -56,7 +56,13 @@ from .worker import schedule, submit
 
 app = FastAPI(title="CareerConnect AI", docs_url=None, redoc_url=None, openapi_url=None)
 log = logging.getLogger("uvicorn.error")
-for name in ("httpx", "httpcore", "googleapiclient.http", "googleapiclient.discovery"):
+for name in (
+    "httpx",
+    "httpx2",
+    "httpcore",
+    "googleapiclient.http",
+    "googleapiclient.discovery",
+):
     logging.getLogger(name).setLevel(logging.ERROR)
 DB = Annotated[OrmSession, Depends(session, scope="function")]
 
@@ -233,6 +239,8 @@ def logout(response: Response, req: Request):
             if row:
                 db.delete(row)
     response.delete_cookie("session")
+    response.delete_cookie("li_browser")
+    response.delete_cookie("li_proof")
     response.delete_cookie("owner")
     return {"ok": True}
 
@@ -359,6 +367,21 @@ def connections(
     return rows[offset : offset + limit]
 
 
+@api.post("/linkedin/jobs")
+def linkedin_job(data: networking.JobCard, db: DB):
+    return networking.save(db, data)
+
+
+@api.post("/linkedin/outreach")
+def linkedin_outreach(data: networking.Outreach, db: DB):
+    return networking.draft(db, data)
+
+
+@api.post("/linkedin/invitations")
+def linkedin_invitation(data: networking.Invitation, db: DB):
+    return networking.prepare(db, data)
+
+
 @api.post("/referrals")
 def draft(data: Referral, db: DB):
     return referral(db, data)
@@ -371,6 +394,12 @@ def update(data: Update, db: DB):
 
 @api.get("/workspace")
 def workspace(db: DB):
+    linked = False
+    if not settings.demo:
+        from .db import LinkedIdentity
+
+        with Session.begin() as control:
+            linked = control.get(LinkedIdentity, identity.get()) is not None
     return {
         **profile(db),
         "jobs": [
@@ -395,6 +424,7 @@ def workspace(db: DB):
         ],
         "settings": {
             "demo": settings.demo,
+            "linkedin": linked,
             "member": identity.get() != "owner",
             "drive": bool(db.get(Vault, "google")),
             "configured": drive.configured(),
@@ -568,6 +598,8 @@ def status(key: str, db: DB):
 
 if not settings.demo:
     app.include_router(auth.router)
+    api.include_router(linkedin.private)
+    app.include_router(linkedin.public)
 app.include_router(api)
 
 

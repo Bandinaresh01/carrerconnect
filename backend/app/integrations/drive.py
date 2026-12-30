@@ -5,7 +5,6 @@ import json
 import secrets
 import time
 
-from cryptography.fernet import Fernet
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -20,16 +19,9 @@ SCOPE = "https://www.googleapis.com/auth/drive.file"
 
 
 def cipher(db):
-    import base64
-    import hmac
+    from ..vault import tenant_cipher
 
-    tenant = db.info.get("tenant")
-    if not tenant:
-        return Fernet(settings.token_key)
-    raw = hmac.digest(
-        settings.token_key.encode(), ("vault:" + tenant).encode(), "sha256"
-    )
-    return Fernet(base64.urlsafe_b64encode(raw))
+    return tenant_cipher(db.info.get("tenant", "owner"))
 
 
 def put(db, key, value):

@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen2.5:7b"
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1-mini"
+    linkedin_client_id: str = ""
+    linkedin_client_secret: str = Field(default="", repr=False)
+    linkedin_redirect_uri: str = ""
     google_client_id: str = ""
     google_client_secret: str = ""
     job_boards: str = ""
@@ -71,6 +74,13 @@ class Settings(BaseSettings):
                     raise ValueError(
                         "Use an origin without credentials, path or trailing slash"
                     )
+        if (
+            self.linkedin_redirect_uri
+            and self.linkedin_redirect_uri != self.base_url + "/api/linkedin/callback"
+        ):
+            raise ValueError(
+                "LINKEDIN_REDIRECT_URI must be BASE_URL followed by /api/linkedin/callback"
+            )
         if self.short_origin and not self.short_origin.startswith("https://"):
             raise ValueError("Short links require HTTPS")
         if self.s3_endpoint and not self.s3_endpoint.startswith("https://"):
@@ -140,6 +150,7 @@ def load_settings():
             "smtp_password",
             "imap_password",
             "google_client_secret",
+            "linkedin_client_secret",
             "openai_api_key",
             "adzuna_key",
         ):

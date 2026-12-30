@@ -1,5 +1,12 @@
+import { LinkedIn } from "./linkedin";
 import { Access, Settings } from "./accounts";
-import { ListChecks, Link2, ShieldCheck, Settings2 } from "lucide-react";
+import {
+  Network,
+  ListChecks,
+  Link2,
+  ShieldCheck,
+  Settings2,
+} from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -56,6 +63,7 @@ const pages = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["jobs", "Job Discovery", BriefcaseBusiness],
   ["resumes", "Resume Builder", FileText],
+  ["linkedin", "LinkedIn", Network],
   ["connections", "My Connections", Users],
   ["referrals", "Referral Assistant", MessageSquareText],
   ["tracker", "Application Tracker", ChartNoAxesColumn],
@@ -78,6 +86,7 @@ const stages = [
   "Withdrawn",
 ];
 const subtitles: Record<string, string> = {
+  linkedin: "Find opportunities and prepare personal introductions.",
   queue: "Review drafts, copy a message and record when you send it.",
   links: "Manage temporary access to verified cloud copies.",
   account: "Sessions, recommendations and follow-up reminders.",
@@ -104,7 +113,11 @@ function Root() {
     fail("");
   }
   useEffect(() => {
-    if (/^#(verify|reset|google)(\/|$)/.test(location.hash))
+    if (
+      /^#(verify|reset|google|linkedin-login|linkedin-unlinked|linkedin-error)(\/|$)/.test(
+        location.hash,
+      )
+    )
       fail("Sign in required");
     else reload().catch((e) => fail(e.message));
   }, []);
@@ -435,10 +448,18 @@ function Workspace({
   }
   const primary =
     page === "dashboard" ? (
-      <button className="primary" onClick={() => go("jobs")}>
-        <Sparkles size={17} />
-        Discover jobs
-      </button>
+      <div className="buttons li-shortcuts">
+        <button className="secondary" onClick={() => go("linkedin")}>
+          <Network size={17} />
+          {sample || d.settings.linkedin
+            ? "LinkedIn workspace"
+            : "Connect LinkedIn"}
+        </button>
+        <button className="primary" onClick={() => go("jobs")}>
+          <Sparkles size={17} />
+          Discover jobs
+        </button>
+      </div>
     ) : page === "jobs" ? (
       <button className="primary" onClick={() => setModal("add")}>
         <Plus size={18} />
@@ -463,6 +484,17 @@ function Workspace({
     list.map((p) => <PersonRow key={p.id} person={p} open={() => refer(p)} />);
   const content = () => {
     switch (page) {
+      case "linkedin":
+        return (
+          <LinkedIn
+            data={d}
+            reload={reload}
+            toggle={toggle}
+            copy={copy}
+            go={go}
+            result={arg}
+          />
+        );
       case "dashboard":
         return (
           <>
@@ -1594,6 +1626,14 @@ function Workspace({
             </section>
             {[
               [
+                "LinkedIn",
+                sample
+                  ? "Search LinkedIn and practice manual outreach."
+                  : d.settings.linkedin
+                    ? "Manage your linked LinkedIn account and job matches."
+                    : "Link your profile or use search and manual outreach.",
+              ],
+              [
                 "Google Drive",
                 sample
                   ? "Disabled in sample mode."
@@ -1626,7 +1666,12 @@ function Workspace({
               <section className="panel form" key={t}>
                 <h2>{t}</h2>
                 <p>{s}</p>
-                {i === 0 && d.settings.configured && (
+                {i === 0 && (
+                  <button className="secondary" onClick={() => go("linkedin")}>
+                    Open LinkedIn workspace
+                  </button>
+                )}
+                {i === 1 && d.settings.configured && (
                   <button
                     className="primary"
                     onClick={() =>
@@ -1673,7 +1718,7 @@ function Workspace({
         <nav>
           {pages.map(([key, label, Icon], i) => (
             <React.Fragment key={key}>
-              {(i === 0 || i === 8) && (
+              {(i === 0 || i === 9) && (
                 <div className="navlabel">{i ? "Account" : "Workspace"}</div>
               )}
               <button

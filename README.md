@@ -2,6 +2,10 @@
 
 A React and FastAPI application for managing a job search, tailoring a resume from reviewed facts and preparing referrals. This release extends the original owner workspace. New accounts provision automatically. [Delivery checklist](CHECKLIST.md) · [Architecture, security, testing and integration report](REPORT.md) · [Production runbook](PRODUCTION.md) · [MCP setup](mcp_server/README.md)
 
+## LinkedIn
+
+Open **LinkedIn** to search jobs and recruiters, save listings, compare resume skills and prepare manual invitations. See [LinkedIn setup and permissions](LINKEDIN.md) to activate profile linking and sign-in for existing members.
+
 ## Start locally
 
 Use Linux, Python 3.12, Node 22, npm and DejaVu fonts. On Debian or Ubuntu install `fonts-dejavu-core` for Unicode PDF rendering. Run commands from the project root. For an upgrade, back up the database and keep the old key material. Skip the setup script if .env already exists.

@@ -8,17 +8,32 @@ const labels: Record<string, string> = {
   verify: "Verify email",
   reset: "Reset password",
   google: "Continue with Google",
+  "linkedin-login": "Continue with LinkedIn",
   owner: "Owner token",
 };
 export function Access({ reload }: { reload: () => void }) {
   const [initial, token] = location.hash.slice(1).split("/");
   const [mode, set] = useState(
-    ["reset", "verify", "google"].includes(initial) ? initial : "login",
+    ["reset", "verify", "google", "linkedin-login"].includes(initial)
+      ? initial
+      : "login",
   );
-  const [options, configure] = useState({ registration: true, google: false });
-  const [note, say] = useState(""),
+  const [options, configure] = useState({
+    registration: true,
+    google: false,
+    linkedin: false,
+  });
+  const [note, say] = useState(
+      initial === "linkedin-unlinked"
+        ? "Sign in with your CareerConnect account first, then connect LinkedIn in the dashboard."
+        : initial === "linkedin-error"
+          ? "LinkedIn sign-in was cancelled or failed. Please try again."
+          : "",
+    ),
     [busy, wait] = useState(false);
   useEffect(() => {
+    if (initial === "linkedin-unlinked" || initial === "linkedin-error")
+      history.replaceState(null, "", "/");
     request("auth/options")
       .then(configure)
       .catch(() => {});
@@ -37,6 +52,11 @@ export function Access({ reload }: { reload: () => void }) {
           try {
             if (mode === "owner") {
               await request("login", {}, "POST", String(values.password));
+              return reload();
+            }
+            if (mode === "linkedin-login") {
+              await request("auth/linkedin/finish", values);
+              location.hash = "linkedin";
               return reload();
             }
             if (mode === "google") {
@@ -72,7 +92,7 @@ export function Access({ reload }: { reload: () => void }) {
             <input name="email" type="email" autoComplete="email" required />
           </label>
         )}
-        {!["forgot", "verify", "google"].includes(mode) && (
+        {!["forgot", "verify", "google", "linkedin-login"].includes(mode) && (
           <label>
             {mode === "owner" ? "APP_TOKEN" : "Password"}
             <input
@@ -89,7 +109,7 @@ export function Access({ reload }: { reload: () => void }) {
             />
           </label>
         )}
-        {["login", "google"].includes(mode) && (
+        {["login", "google", "linkedin-login"].includes(mode) && (
           <label>
             Authenticator or recovery code
             <input
@@ -107,6 +127,20 @@ export function Access({ reload }: { reload: () => void }) {
               ? "Open workspace"
               : labels[mode]}
         </button>
+        {options.linkedin && mode === "login" && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() =>
+              request("auth/linkedin/start", {})
+                .then((r) => location.assign(r.url))
+                .catch((e) => say(e.message))
+            }
+          >
+            Sign in with LinkedIn
+          </button>
+        )}
         {options.google && mode === "login" && (
           <button
             type="button"

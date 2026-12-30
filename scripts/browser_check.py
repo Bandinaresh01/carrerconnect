@@ -137,6 +137,71 @@ def run(base, token, outbox):
         click("Save status")
         page.locator(".track").wait_for()
         assert "Applied" in page.locator(".track").inner_text()
+        click("Dashboard")
+        click("Connect LinkedIn")
+        page.get_by_text("LinkedIn sign-in needs server setup.", exact=False).wait_for()
+        page.get_by_placeholder("Python developer", exact=True).fill("Python Developer")
+        page.get_by_placeholder("Python, SQL", exact=True).fill("SQL")
+        page.get_by_placeholder("Hyderabad", exact=True).fill("Hyderabad")
+        page.get_by_placeholder("Employer name", exact=True).fill("Example")
+        page.get_by_label("Experience level").select_option("2")
+        page.get_by_label("Workplace").select_option("2")
+        from urllib.parse import parse_qs, urlsplit
+
+        search = urlsplit(
+            page.get_by_role("link", name="Search on LinkedIn").get_attribute("href")
+        )
+        assert search.hostname == "www.linkedin.com"
+        assert parse_qs(search.query) == {
+            "keywords": ["Python Developer SQL Example"],
+            "location": ["Hyderabad"],
+            "f_E": ["2"],
+            "f_WT": ["2"],
+        }
+        for k, v in dict(
+            title="Python Developer",
+            company="Example",
+            location="Hyderabad",
+            url="https://www.linkedin.com/jobs/view/123456/",
+            description="Python SQL Kubernetes",
+        ).items():
+            page.locator(f".li-page [name={k}]").fill(v)
+        click("Save job")
+        page.get_by_role("link", name="View job on LinkedIn").wait_for()
+        click("AI Job Recommendations")
+        page.get_by_text("Kubernetes", exact=False).first.wait_for()
+        click("Find recruiters")
+        page.get_by_label("Recipient name").fill("Alex")
+        page.get_by_label("LinkedIn profile URL").fill(
+            "https://www.linkedin.com/in/alex-example/"
+        )
+        click("Generate message")
+        page.get_by_role("button", name="Add to connection requests").wait_for()
+        assert "Python" in page.locator(".li-page textarea").input_value()
+        page.locator(".li-page textarea").fill("Hello Alex, could we connect?")
+        click("Add to connection requests")
+        handoff = page.get_by_role("link", name="Send Connection Request")
+        assert (
+            handoff.get_attribute("href") == "https://www.linkedin.com/in/alex-example"
+        )
+        click("Mark as sent")
+        handoff.wait_for(state="detached")
+        for width in [390, 1100]:
+            page.set_viewport_size(dict(width=width, height=900))
+            for title in [
+                "Find Jobs",
+                "Find Recruiters",
+                "Find Connections",
+                "Connection Requests",
+                "Saved Jobs",
+                "AI Job Recommendations",
+            ]:
+                page.locator(".li-page .tabs").get_by_role(
+                    "button", name=title, exact=True
+                ).click()
+                page.wait_for_timeout(90)
+                if page.evaluate("document.body.scrollWidth>innerWidth"):
+                    errors.append([width, title])
         for w in [390, 1100]:
             page.set_viewport_size(dict(width=w, height=900))
             for route in [
@@ -182,6 +247,9 @@ if __name__ == "__main__":
             BASE_URL=base,
             LOCAL_OUTBOX=temp,
             MCP_ISSUER="",
+            LINKEDIN_CLIENT_ID="",
+            LINKEDIN_CLIENT_SECRET="",
+            LINKEDIN_REDIRECT_URI="",
             GOOGLE_CLIENT_ID="",
             GOOGLE_CLIENT_SECRET="",
             AI_PROVIDER="local",
