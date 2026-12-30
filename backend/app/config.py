@@ -150,8 +150,6 @@ def load_settings():
             "app_token",
             "mcp_token",
             "token_key",
-            "database_url",
-            "redis_url",
             "smtp_password",
             "imap_password",
             "google_client_secret",
