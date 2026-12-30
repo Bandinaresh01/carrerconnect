@@ -22,4 +22,4 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY --from=release --chown=career:career /release/ ./
 USER career
 EXPOSE 3000
-CMD ["sh","-c","alembic upgrade head && exec uvicorn backend.app.main:app --host 0.0.0.0 --port 3000 --no-access-log"]
+CMD ["sh","-c","alembic upgrade head && exec uvicorn backend.app.main:app --host 0.0.0.0 --port \"${PORT:-3000}\" --no-access-log"]
