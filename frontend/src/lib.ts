@@ -178,6 +178,11 @@ export function ago(s: string) {
       ? h + "h ago"
       : Math.floor(h / 24) + "d ago";
 }
+const API_BASE = (
+  (import.meta as ImportMeta & { env?: { VITE_API_URL?: string } }).env
+    ?.VITE_API_URL || "/api"
+).replace(/\\/$/, "");
+
 export async function request(
   path: string,
   body?: unknown,
@@ -185,7 +190,7 @@ export async function request(
   token = "",
 ): Promise<any> {
   const file = body instanceof FormData;
-  const r = await fetch("/api/" + path, {
+  const r = await fetch(API_BASE + "/" + path, {
     method,
     body: file ? body : JSON.stringify(body),
     headers: {
