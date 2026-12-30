@@ -44,8 +44,8 @@ from .db import (
 )
 from .integrations import drive, gmail, linkedin
 from .schemas import Input, Preferences, candidate
-from .services import analytics, networking, referrals, sharing
-from .services.contacts import company_key, contacts, import_csv
+from .services import analytics, intelligence, networking, referrals, sharing
+from .services.contacts import Evidence, annotate, company_key, contacts, import_csv
 from .services.jobs import Listing, Search, search, store, view
 from .services.matching import rematch
 from .services.parsing import Profile, save_profile, upload
@@ -361,10 +361,25 @@ def connections(
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
 ):
-    from .services.contacts import ranked
+    from .services.intelligence import ranked
 
     rows = ranked(db, require(db, Job, job_id)) if job_id else contacts(db, company)
     return rows[offset : offset + limit]
+
+
+@api.put("/contacts/{contact_id}/evidence")
+def evidence(contact_id: PositiveInt, data: Evidence, db: DB):
+    return annotate(db, contact_id, data)
+
+
+@api.get("/linkedin/companies")
+def company_dashboard(db: DB):
+    return intelligence.companies(db)
+
+
+@api.get("/linkedin/discovery")
+def recommendations(db: DB):
+    return intelligence.discovery(db)
 
 
 @api.post("/linkedin/jobs")
@@ -373,7 +388,7 @@ def linkedin_job(data: networking.JobCard, db: DB):
 
 
 @api.post("/linkedin/outreach")
-def linkedin_outreach(data: networking.Outreach, db: DB):
+def linkedin_outreach(data: networking.Generation, db: DB):
     return networking.draft(db, data)
 
 
@@ -437,6 +452,10 @@ def workspace(db: DB):
             "oauth": bool(settings.mcp_issuer),
             "alerts": bool(settings.imap_host) and identity.get() == "owner",
             "boards": settings.job_boards,
+            "can_refresh": bool(
+                settings.job_boards.strip()
+                or (settings.adzuna_id and settings.adzuna_key)
+            ),
         },
     }
 
@@ -551,7 +570,17 @@ def activity(
 
 @api.post("/queue")
 def prepare_invitation(data: Referral, db: DB):
-    return referrals.prepare(db, data)
+    return referrals.prepare(db, data, reviewed=True)
+
+
+@api.post("/queue/drafts")
+def bulk_drafts(data: referrals.Batch, db: DB):
+    return referrals.batch(db, data)
+
+
+@api.post("/queue/{key}/transition")
+def transition(key: str, data: referrals.Transition, db: DB):
+    return referrals.transition(db, key, data)
 
 
 @api.post("/queue/{key}/sent")

@@ -1,5 +1,7 @@
 # Release report
 
+The [LinkedIn workspace release](NETWORK_REPORT.md) adds company analytics, ranking and invitation workflows. See that report for the latest test results.
+
 **Assessment — ready for a private staging trial. Public release remains blocked.** The application and its local workflows run. Production credentials, live OAuth consent, storage permissions, monitoring, a dependency review and a staged deployment remain outstanding.
 
 ## Architecture and repository
@@ -64,7 +66,7 @@ Dedicated databases and processes provide separate secrets, backup boundaries an
 | Check | Observed result |
 |---|---|
 | Baseline before edits | 19 pytest tests passed and the two-instance check passed |
-| Final automated suite | 49 tests passed, covering LinkedIn identity and manual outreach, accounts and roles, MFA, keys, tenant boundaries, jobs, matching, parsing, referrals, tracking, sharing, mocked providers, MCP, scheduling and configuration |
+| Initial LinkedIn suite | 49 tests passed, covering LinkedIn identity and manual outreach, accounts and roles, MFA, keys, tenant boundaries, jobs, matching, parsing, referrals, tracking, sharing, mocked providers, MCP, scheduling and configuration |
 | Browser with compiled React and temporary SQLite | Passed signup, local email verification, sign-in and global sign-out. Then passed the legacy owner journey through DOCX upload, manual job, PDF download, contacts, referral regeneration, queue, manual status and tracker. Checked widths of 390 and 1100 pixels, including all six LinkedIn views, job save, skill matching and a manual request handoff. |
 | Two separate loopback backends | Cross-user REST, owner cookies and MCP checks passed |
 | PostgreSQL 16 | Before the LinkedIn update, migrations and model comparison passed. Two tenant schemas passed 40 concurrent database reads and 20 authenticated API reads. Restored a pg_dump into a different database and verified both vault markers. |

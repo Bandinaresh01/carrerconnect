@@ -1,3 +1,5 @@
+import { Companies, Queue, usePeople } from "./intelligence";
+import { Building2 } from "lucide-react";
 import { LinkedIn } from "./linkedin";
 import { Access, Settings } from "./accounts";
 import {
@@ -64,6 +66,7 @@ const pages = [
   ["jobs", "Job Discovery", BriefcaseBusiness],
   ["resumes", "Resume Builder", FileText],
   ["linkedin", "LinkedIn", Network],
+  ["companies", "Companies", Building2],
   ["connections", "My Connections", Users],
   ["referrals", "Referral Assistant", MessageSquareText],
   ["tracker", "Application Tracker", ChartNoAxesColumn],
@@ -86,6 +89,9 @@ const stages = [
   "Withdrawn",
 ];
 const subtitles: Record<string, string> = {
+  companies:
+    "Compare job matches, referrals and applications across companies.",
+  company: "Explore openings and find relevant people in your network.",
   linkedin: "Find opportunities and prepare personal introductions.",
   queue: "Review drafts, copy a message and record when you send it.",
   links: "Manage temporary access to verified cloud copies.",
@@ -240,17 +246,30 @@ function Workspace({
   const eligible = d.contacts.filter((p) => jobs.some((j) => j.key === p.key));
   const possible =
     page === "referrals"
-      ? jobs.filter((j) => eligible.some((p) => p.key === j.key))
+      ? jobs.filter(
+          (j) =>
+            j.status !== "expired" &&
+            eligible.some(
+              (p) =>
+                p.key === j.key &&
+                Boolean(p.sample) === (j.source === "Sample"),
+            ),
+        )
       : jobs;
   const job = possible.find((j) => j.id === Number(arg)) || possible[0];
-  const relevance = (p: Person) =>
-    p.position
-      .toLowerCase()
-      .split(" ")
-      .filter((w) => job?.title.toLowerCase().includes(w)).length;
+  const { rows: rankedContacts } = usePeople(
+    page === "details" && job?.source !== "Sample" ? job : undefined,
+    d,
+  );
+  const order = new Map(rankedContacts.map((p, i) => [p.id, i]));
   const people = d.contacts
-    .filter((p) => p.key === job?.key)
-    .sort((a, b) => relevance(b) - relevance(a));
+    .filter(
+      (p) =>
+        p.key === job?.key && Boolean(p.sample) === (job?.source === "Sample"),
+    )
+    .sort(
+      (a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity),
+    );
   const person = people.find((p) => p.id === Number(who)) || people[0];
   const versions = d.resumes.filter((r) => r.job_id === job?.id);
   const cv = versions.find((r) => r.id === rid) || versions[0];
@@ -263,7 +282,9 @@ function Workspace({
   const counts = labels.map(
     (s) => tracker.filter(({ h }) => (h?.status || "Saved") === s).length,
   );
-  const title = pages.find((p) => p[0] === page)?.[1] || "Job Details";
+  const title =
+    pages.find((p) => p[0] === page)?.[1] ||
+    (page === "company" ? "Company Intelligence" : "Job Details");
   const progress = Math.round(
     (profileFields.filter((k) => d.profile[k]).length / profileFields.length) *
       100,
@@ -638,6 +659,14 @@ function Workspace({
                 ← Job Discovery
               </button>
               <Logo name={job.company} />
+              {job.source !== "Sample" && (
+                <button
+                  className="link"
+                  onClick={() => go("company/" + job.id)}
+                >
+                  Company intelligence <ArrowUpRight size={15} />
+                </button>
+              )}
               <h2>{job.title}</h2>
               <p>
                 {job.company} · {job.location} · {job.experience}
@@ -1301,78 +1330,16 @@ function Workspace({
           />
         );
       case "queue":
+        return <Queue data={d} {...{ go, reload, copy }} />;
+      case "company":
+      case "companies":
         return (
-          <section className="panel form">
-            <h2>
-              {d.stats.prepared} prepared · {d.stats.sent} sent
-            </h2>
-            {!d.queue.length && (
-              <Empty>
-                No invitations yet.
-                <button className="link" onClick={() => go("referrals")}>
-                  Prepare an invitation
-                </button>
-              </Empty>
-            )}
-            {d.queue.map((r) => (
-              <article className="panel form" key={r.record_id}>
-                <b>
-                  {r.name} · {r.company} · {r.state}
-                </b>
-                <p>{r.message}</p>
-                <small>
-                  {r.length} / 200 · {date(r.recorded)}
-                </small>
-                <div className="buttons">
-                  {r.link &&
-                  !d.links.some(
-                    (l) =>
-                      l.url === r.link &&
-                      l.active &&
-                      l.expires * 1000 > Date.now(),
-                  ) ? (
-                    <p>
-                      Resume link expired or revoked. Prepare a new message
-                      before sharing.
-                    </p>
-                  ) : (
-                    <button
-                      className="secondary"
-                      onClick={() => copy(r.message)}
-                    >
-                      Copy message
-                    </button>
-                  )}
-                  {!r.sample && (
-                    <a
-                      className="link"
-                      href={r.url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Open LinkedIn profile
-                    </a>
-                  )}
-                  {r.state === "Pending" && (
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        act("Updating", () =>
-                          mutate(
-                            "queue/" + r.record_id + "/sent",
-                            {},
-                            "Marked as sent",
-                          ),
-                        )
-                      }
-                    >
-                      Mark as sent
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </section>
+          <Companies
+            data={d}
+            {...{ go, reload, toggle }}
+            id={page === "company" && arg !== "key" ? Number(arg) : undefined}
+            companyKey={arg === "key" ? who : undefined}
+          />
         );
       case "links":
         return (
@@ -1718,13 +1685,14 @@ function Workspace({
         <nav>
           {pages.map(([key, label, Icon], i) => (
             <React.Fragment key={key}>
-              {(i === 0 || i === 9) && (
+              {(i === 0 || key === "profile") && (
                 <div className="navlabel">{i ? "Account" : "Workspace"}</div>
               )}
               <button
                 title={label}
                 className={
                   page === key ||
+                  (page === "company" && key === "companies") ||
                   (page === "details" && key === "jobs") ||
                   (page === "update" && key === "tracker")
                     ? "selected"

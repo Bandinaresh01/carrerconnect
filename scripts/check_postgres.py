@@ -12,6 +12,47 @@ if (
         "Run this check in a separate development environment without managed secrets."
     )
 
+
+def verify_network_isolation(client, tokens):
+    """Exercise the tenant router and PostgreSQL row locking with private fixtures."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.tests.test_contacts import CSV
+    from backend.tests.test_jobs import JOB
+
+    def headers(token):
+        return {"Authorization": "Bearer " + token, "X-CareerConnect": "1"}
+
+    first, second = map(headers, tokens)
+    for h in (first, second):
+        assert client.post("/api/jobs", headers=h, json=JOB).json()["id"] == 1
+        assert client.post(
+            "/api/contacts", headers=h, files={"file": ("Connections.csv", CSV)}
+        ).is_success
+    item = client.post(
+        "/api/queue/drafts", headers=first, json={"job_id": 1, "contact_ids": [1]}
+    ).json()[0]
+    path = "/api/queue/" + item["record_id"] + "/transition"
+
+    def approve(h):
+        return client.post(
+            path,
+            headers=h,
+            json={"state": "Ready", "message": item["message"], "confirmed": True},
+        ).status_code
+
+    assert approve(second) == 400
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(approve, [first, first])) == [200, 400]
+    for h, count in [(first, 1), (second, 0)]:
+        assert (
+            client.get("/api/linkedin/companies", headers=h).json()[0]["drafts"]
+            == count
+        )
+        assert len(client.get("/api/workspace", headers=h).json()["queue"]) == count
+    print("PostgreSQL invitation isolation and single approval passed")
+
+
 password = secrets.token_urlsafe(32)
 os.environ["DATABASE_URL"] = (
     "postgresql+psycopg://career:" + password + "@127.0.0.1:55432/career"
@@ -107,6 +148,7 @@ try:
 
         with ThreadPoolExecutor(max_workers=6) as pool:
             list(pool.map(request, tenants * 10))
+        verify_network_isolation(client, keys.values())
     print("Concurrent PostgreSQL isolation passed")
 
     def run(*args):

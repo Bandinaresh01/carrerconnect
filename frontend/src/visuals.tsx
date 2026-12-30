@@ -1,5 +1,6 @@
 import {
   Bookmark,
+  Building2,
   ArrowRight,
   ChevronRight,
   MapPin,
@@ -209,6 +210,16 @@ export function JobRow({
         </span>
         <Match job={j} />
       </button>
+      {j.source !== "Sample" && (
+        <a
+          className="bookmark"
+          href={"#company/" + j.id}
+          title={"Company intelligence · " + j.company}
+          aria-label={"Company intelligence for " + j.company}
+        >
+          <Building2 size={18} />
+        </a>
+      )}
       <button
         className={"bookmark " + (j.saved ? "purple" : "")}
         aria-label={(j.saved ? "Unsave " : "Save ") + j.title}

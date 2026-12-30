@@ -2,19 +2,25 @@ import csv
 import io
 import re
 import unicodedata
+from datetime import date
 from urllib.parse import urlsplit
 
+from pydantic import Field
 from sqlalchemy import select
 
 from ..config import LIMIT
-from ..db import Contact
+from ..db import Contact, now, require
+from ..schemas import Input
 
 
 def company_key(company):
     name = unicodedata.normalize("NFKC", company).casefold()
-    words = re.findall(r"\w+", name)
+    name = re.sub(r"\bl\.l\.c\b", "llc", name)
+    words = re.findall(r"[^\W_]+", name.replace("&", " and "))
     while len(words) > 1 and words[-1] in {
         "inc",
+        "incorporated",
+        "llp",
         "corporation",
         "corp",
         "ltd",
@@ -90,7 +96,14 @@ def import_csv(db, filename, data):
     existing = {p.url: p for p in db.scalars(select(Contact))}
     for url, info in rows.items():
         contact = existing.get(url) or Contact(url=url)
-        contact.info = info
+        if (
+            contact.info
+            and not contact.info.get("sample")
+            and company_key(contact.info["company"]) == company_key(info["company"])
+            and contact.info["position"] == info["position"]
+        ):
+            info = {**contact.info, **info}
+        contact.info = {**info, "source": "LinkedIn CSV", "imported": now()}
         contact.company = company_key(info["company"])
         db.add(contact)
     return {"imported": len(rows), "skipped": skipped}
@@ -98,26 +111,34 @@ def import_csv(db, filename, data):
 
 def contacts(db, company=""):
     stmt = select(Contact).order_by(Contact.id)
-    if company:
-        stmt = stmt.filter_by(company=company_key(company))
-    return [dict(**p.info, url=p.url, id=p.id, key=p.company) for p in db.scalars(stmt)]
-
-
-def ranked(db, job):
-    import re
-
-    def words(text):
-        return set(re.findall(r"\w+", text.casefold())) - {
-            "i",
-            "ii",
-            "senior",
-            "junior",
-            "the",
-            "a",
-            "of",
+    key = company_key(company)
+    # Recompute from the original label so older imports follow current normalization.
+    return [
+        {
+            "source": "LinkedIn CSV",
+            **p.info,
+            "url": p.url,
+            "id": p.id,
+            "key": normalized,
         }
+        for p in db.scalars(stmt)
+        if (normalized := company_key(p.info["company"])) == key or not company
+    ]
 
-    people = contacts(db, job.data["company"])
-    for p in people:
-        p["common"] = sorted(words(p["position"]) & words(job.data["title"]))
-    return sorted(people, key=lambda p: (-len(p["common"]), p["name"]))
+
+class Evidence(Input):
+    years: int | None = Field(None, ge=0, le=80, strict=True)
+    domain: str = Field("", max_length=240)
+    verified_on: date | None = None
+
+
+def annotate(db, contact_id, data):
+    person = require(db, Contact, contact_id)
+    if person.info.get("sample") or (
+        data.verified_on and data.verified_on.isoformat() > now()[:10]
+    ):
+        raise ValueError(
+            "Choose an imported contact and a verification date up to today"
+        )
+    person.info = {**person.info, **data.model_dump(mode="json")}
+    return person.info

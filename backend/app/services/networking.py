@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from pydantic import Field, PositiveInt
 
-from ..db import Contact, Job, record, require
+from ..db import Contact, Job, now, record, require
 from ..schemas import Input, Short, candidate
 from . import jobs, referrals
 from .contacts import company_key
@@ -63,6 +63,10 @@ class Outreach(Input):
     role: str = Field(default="", max_length=180)
 
 
+class Generation(Outreach):
+    alternative: bool = False
+
+
 class Invitation(Outreach):
     message: str = Field(min_length=1, max_length=200)
 
@@ -74,11 +78,13 @@ def details(db, data):
         if (
             contact.info.get("sample")
             or person_url(contact.url) != url
-            or contact.company != company_key(data.company)
+            or company_key(contact.info["company"]) != company_key(data.company)
         ):
             raise ValueError("Choose a matching contact or enter a profile manually.")
     if data.job_id:
         job = require(db, Job, data.job_id)
+        if job.data.get("status") == "expired" or job.data.get("source") == "Sample":
+            raise ValueError("Choose an open listing")
         if company_key(job.data["company"]) != company_key(data.company):
             raise ValueError("Select a job at this company.")
         return url, job.data["title"], job.match.get("matching", [])
@@ -92,26 +98,20 @@ def details(db, data):
 def draft(db, data):
     _, role, skills = details(db, data)
     first = data.name.split()[0]
-    target = f"{role} at {data.company}"
-    options = []
-    if skills:
-        options.append(
-            f"Hi {first}, I’m interested in {target}. My background includes {skills[0]}. Could we connect to discuss what your team is looking for?"
-        )
-    options.extend(
-        [
-            f"Hi {first}, I’m interested in {target}. Could we connect to discuss the role and application process?",
-            f"Hi {first}, could we connect about {target}?",
-        ]
+    link = referrals.latest_link(db, data.job_id) if data.job_id else None
+    return referrals.compose(
+        first,
+        role,
+        data.company,
+        link["url"] if link else "",
+        skills[0] if skills else "",
+        data.alternative,
     )
-    for message in options:
-        if len(message) <= 200:
-            return {"message": message, "length": len(message)}
-    raise ValueError("Please shorten the role, name or company.")
 
 
 def prepare(db, data):
     url, title, _ = details(db, data)
+    included = referrals.reviewed_link(db, data.job_id, data.message)
     item = dict(
         name=data.name,
         company=data.company,
@@ -119,10 +119,12 @@ def prepare(db, data):
         url=url,
         job_id=data.job_id,
         contact_id=data.contact_id,
-        resume_id=None,
+        resume_id=included["resume_id"] if included else None,
+        link=included["url"] if included else "",
         message=data.message,
         length=len(data.message),
-        state="Pending",
+        state="Ready",
+        history=[{"state": "Ready", "at": now()}],
         sample=False,
         manual_only=True,
     )
@@ -136,4 +138,5 @@ def prepare(db, data):
                 status="Referral Prepared",
             ),
         )
-    return {**item, "record_id": key}
+    # Retain the v1 submission response for older clients.
+    return {**item, "record_id": key, "state": "Pending", "stage": "Ready"}

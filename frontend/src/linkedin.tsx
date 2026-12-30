@@ -1,3 +1,4 @@
+import { Discovery, Queue, usePeople } from "./intelligence";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
@@ -7,10 +8,8 @@ import {
   UserSearch,
   Send,
   Sparkles,
-  Check,
   Plus,
   RefreshCw,
-  Copy,
   Network,
 } from "lucide-react";
 import { type State, type Job, type Person, request, date } from "./lib";
@@ -389,22 +388,7 @@ function Jobs({
   recruit: (job: Job) => void;
 }) {
   return (
-    <section className="panel form">
-      <h2>
-        {recommend ? "AI Job Recommendations" : "Saved Jobs"} · {jobs.length}
-      </h2>
-      {recommend && (
-        <p>
-          Ranked from LinkedIn listings you added or imported. Scores reflect
-          the information in your reviewed profile.
-        </p>
-      )}
-      {!jobs.length && (
-        <p>
-          Add a listing in Find Jobs or import a supported Gmail alert. Jobs
-          will appear here once available.
-        </p>
-      )}
+    <>
       {jobs.map((j) => (
         <article key={j.id} className="li-item">
           <div className="li-flex">
@@ -413,30 +397,41 @@ function Jobs({
               <div>
                 <h3>{j.title}</h3>
                 <p>
-                  {j.company} · {j.location} · {j.status || "unverified"}
+                  <button
+                    className="link"
+                    onClick={() => go("company/" + j.id)}
+                  >
+                    {j.company}
+                  </button>{" "}
+                  · {j.location} · {j.experience}
+                </p>
+                <p>
+                  {j.source} · {j.status || "unverified"}{" "}
+                  {j.verified && " · Checked " + date(j.verified)} ·{" "}
+                  {j.posted ? "Posted " + j.posted : "Posting date unknown"}
                 </p>
               </div>
             </div>
             <Match job={j} />
           </div>
-          {recommend &&
-            (j.match.score === undefined ? (
-              <button className="link" onClick={() => go("profile")}>
-                Add your resume to calculate a match
-              </button>
-            ) : (
-              <>
-                <p>{j.match.reason}</p>
-                <div className="chips">
-                  {j.match.matching.map((s) => (
-                    <span key={s}>{s}</span>
-                  ))}
-                </div>
-                {j.match.missing.length > 0 && (
-                  <p>
-                    <b>Missing skills</b> · {j.match.missing.join(", ")}
-                  </p>
-                )}
+          {j.match.score === undefined ? (
+            <button className="link" onClick={() => go("profile")}>
+              Add your resume to calculate a match
+            </button>
+          ) : (
+            <>
+              <p>{j.match.reason}</p>
+              <div className="chips">
+                {j.match.matching.map((s) => (
+                  <span key={s}>{s}</span>
+                ))}
+              </div>
+              {j.match.missing.length > 0 && (
+                <p>
+                  <b>Missing skills</b> · {j.match.missing.join(", ")}
+                </p>
+              )}
+              {recommend && (
                 <p>
                   <b>Resume tip</b> ·{" "}
                   {j.match.matching.length
@@ -445,26 +440,38 @@ function Jobs({
                       ". Explain your contribution and the outcome."
                     : "Check the required skills against your projects and add only experience you can demonstrate."}
                 </p>
-              </>
-            ))}
+              )}
+            </>
+          )}
           <div className="buttons">
-            <External url={j.url}>View job on LinkedIn</External>
+            {j.url && j.status !== "expired" && (
+              <External url={j.url}>
+                {j.source === "LinkedIn"
+                  ? "View job on LinkedIn"
+                  : "View original listing"}
+              </External>
+            )}
+            <button className="secondary" onClick={() => go("company/" + j.id)}>
+              Company intelligence
+            </button>
             <button className="secondary" onClick={() => go("details/" + j.id)}>
               Job details
             </button>
             <button className="link" onClick={() => go("resumes/" + j.id)}>
               Tailor resume
             </button>
-            <button className="link" onClick={() => recruit(j)}>
-              Find recruiters
-            </button>
+            {j.status !== "expired" && (
+              <button className="link" onClick={() => recruit(j)}>
+                Find recruiters
+              </button>
+            )}
             <button className="link" onClick={() => toggle(j)}>
               {j.saved ? "Unsave" : "Save job"}
             </button>
           </div>
         </article>
       ))}
-    </section>
+    </>
   );
 }
 
@@ -491,7 +498,11 @@ function People({
   job?: Job;
   onPrepared: () => void;
 }) {
-  const [q, search] = useState(job?.company || ""),
+  const [target, choose] = useState(job?.id);
+  job = data.jobs.find((j) => j.id === target);
+  const { rows, notice } = usePeople(job, data);
+  const [alternative, change] = useState(true);
+  const [q, search] = useState(""),
     [form, set] = useState({
       ...blank,
       company: job?.company || "",
@@ -500,18 +511,20 @@ function People({
     [message, write] = useState(""),
     [note, say] = useState(""),
     [busy, wait] = useState(false);
-  const candidates = data.contacts.filter(
+  const candidates = (job ? rows : data.contacts).filter(
     (p) =>
       !p.sample &&
       (!recruiter ||
-        /recruit|talent acquisition|human resources|\bhr\b|sourcer|staffing/i.test(
-          p.position,
-        )) &&
+        ("kind" in p
+          ? p.kind === "Recruiter"
+          : /recruit|talent acquisition|human resources|\bhr\b|sourcer|staffing/i.test(
+              p.position,
+            ))) &&
       q
         .toLowerCase()
         .split(/\s+/)
         .every((word) =>
-          [p.name, p.company, p.position]
+          [p.name, p.company, p.position, p.domain]
             .join(" ")
             .toLowerCase()
             .includes(word),
@@ -520,9 +533,13 @@ function People({
   const peopleUrl =
     "https://www.linkedin.com/search/results/people/?" +
     new URLSearchParams({
-      keywords: [recruiter ? "recruiter" : "", q].filter(Boolean).join(" "),
+      keywords: [recruiter ? "recruiter" : "", job?.company, q]
+        .filter(Boolean)
+        .join(" "),
     });
-  const roles = data.jobs.filter((j) => j.status !== "expired");
+  const roles = data.jobs.filter(
+    (j) => j.status !== "expired" && j.source !== "Sample",
+  );
   function select(p: Person) {
     set({
       ...blank,
@@ -549,10 +566,38 @@ function People({
       <section className="panel form">
         <h2>{recruiter ? "Find Recruiters" : "Find Connections"}</h2>
         <label>
-          Name, company, role or location
+          Rank contacts for a job
+          <select
+            value={target || ""}
+            onChange={(e) => {
+              const chosen = roles.find((j) => j.id === Number(e.target.value));
+              choose(chosen?.id);
+              search("");
+              update({
+                ...blank,
+                company: chosen?.company || "",
+                job_id: chosen?.id || null,
+              });
+            }}
+          >
+            <option value="">All imported contacts</option>
+            {roles.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.title} · {j.company}
+              </option>
+            ))}
+          </select>
+        </label>
+        {job && (
+          <button className="link" onClick={() => go("company/" + job!.id)}>
+            View score breakdown and prepare drafts
+          </button>
+        )}
+        <label>
+          Name, company, role or domain
           <input
             placeholder={
-              recruiter ? "Example • Microsoft Hyderabad" : "Search people"
+              recruiter ? "Company or technical domain" : "Search people"
             }
             value={q}
             onChange={(e) => search(e.target.value)}
@@ -573,6 +618,13 @@ function People({
             Manage contacts
           </button>
         </div>
+        {notice ||
+          (!candidates.length && (
+            <p>
+              No matching imports. Try another role or import a Connections.csv
+              file.
+            </p>
+          ))}
         <div className="li-people">
           {candidates.map((p) => (
             <button
@@ -584,7 +636,8 @@ function People({
               <span>
                 <b>{p.name}</b>
                 <small>
-                  {p.position} · {p.company}
+                  {p.position} · {p.company}{" "}
+                  {"score" in p && " · " + p.score + " points"}
                 </small>
               </span>
             </button>
@@ -687,6 +740,31 @@ function People({
             {message.trim() ? "Add to connection requests" : "Generate message"}
           </button>
           {message && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={async () => {
+                wait(true);
+                say("");
+                try {
+                  const note = await request("linkedin/outreach", {
+                    ...form,
+                    alternative,
+                  });
+                  write(note.message);
+                  change(!alternative);
+                } catch (e) {
+                  say((e as Error).message);
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              Regenerate message
+            </button>
+          )}
+          {message && (
             <button type="button" className="link" onClick={() => write("")}>
               Clear message
             </button>
@@ -699,13 +777,22 @@ function People({
 
 export function LinkedIn({ data, go, toggle, copy, reload, result }: Props) {
   const [tab, open] = useState(0),
-    [target, setTarget] = useState<Job>(),
-    [pending, mark] = useState(""),
-    [error, say] = useState("");
-  const jobs = data.jobs.filter((j) => j.source === "LinkedIn" && j.url);
-  const ranked = jobs
-    .filter((j) => j.status !== "expired")
-    .sort((a, b) => (b.match.score ?? -1) - (a.match.score ?? -1));
+    [target, setTarget] = useState<Job>();
+  const saved = data.jobs.filter((j) => j.source !== "Sample" && j.saved);
+  function cards(jobs: Job[]) {
+    return (
+      <Jobs
+        jobs={jobs}
+        recommend={tab === 5}
+        go={go}
+        toggle={toggle}
+        recruit={(j) => {
+          setTarget(j);
+          open(1);
+        }}
+      />
+    );
+  }
   return (
     <div className="li-page">
       <Profile data={data} result={result} reload={reload} />
@@ -725,6 +812,11 @@ export function LinkedIn({ data, go, toggle, copy, reload, result }: Props) {
           </button>
         ))}
       </div>
+      {(tab === 0 || tab === 5) && (
+        <Discovery key={tab} {...{ data, go, reload }} recommend={tab === 5}>
+          {cards}
+        </Discovery>
+      )}
       {tab === 0 && (
         <FindJobs data={data} reload={reload} showSaved={() => open(4)} />
       )}
@@ -739,90 +831,16 @@ export function LinkedIn({ data, go, toggle, copy, reload, result }: Props) {
           onPrepared={() => open(3)}
         />
       )}
-      {tab === 3 && (
+      {tab === 3 && <Queue {...{ data, go, reload, copy }} />}
+      {tab === 4 && (
         <section className="panel form">
-          <h2>Connection Requests</h2>
-          <p>
-            Copy your note first. Send Connection Request opens the profile,
-            where you complete the invitation. Mark it sent afterwards. Status
-            is tracked manually.
-          </p>
-          {error && <p role="alert">{error}</p>}
-          {!data.queue.length && (
-            <button className="link" onClick={() => open(1)}>
-              Find a recruiter to prepare your first request
-            </button>
+          <h2>Saved Jobs · {saved.length}</h2>
+          {saved.length ? (
+            cards(saved)
+          ) : (
+            <p>Save an opening in Find Jobs to track it here.</p>
           )}
-          {data.queue.map((r) => (
-            <article className="li-item" key={r.record_id}>
-              <div className="li-flex">
-                <h3>
-                  {r.name} · {r.company}
-                </h3>
-                <span className="match">{r.state}</span>
-              </div>
-              <p>{r.message}</p>
-              <small>
-                {r.length}/200 · {date(r.recorded)}
-              </small>
-              {r.link &&
-              !data.links.some(
-                (l) =>
-                  l.url === r.link && l.active && l.expires * 1000 > Date.now(),
-              ) ? (
-                <p>
-                  Resume link unavailable. Prepare a new message before sending.
-                </p>
-              ) : (
-                <div className="buttons">
-                  <button className="secondary" onClick={() => copy(r.message)}>
-                    <Copy size={15} />
-                    Copy message
-                  </button>
-                  {!r.sample && (
-                    <External primary url={r.url}>
-                      {r.state === "Pending"
-                        ? "Send Connection Request"
-                        : "View profile"}
-                    </External>
-                  )}
-                  {r.state === "Pending" && (
-                    <button
-                      className="link"
-                      disabled={!!pending}
-                      onClick={async () => {
-                        mark(r.record_id);
-                        try {
-                          await request("queue/" + r.record_id + "/sent", {});
-                          await reload();
-                        } catch (e) {
-                          say((e as Error).message);
-                        } finally {
-                          mark("");
-                        }
-                      }}
-                    >
-                      <Check size={15} />
-                      Mark as sent
-                    </button>
-                  )}
-                </div>
-              )}
-            </article>
-          ))}
         </section>
-      )}
-      {(tab === 4 || tab === 5) && (
-        <Jobs
-          recommend={tab === 5}
-          jobs={tab === 4 ? jobs.filter((j) => j.saved) : ranked}
-          go={go}
-          toggle={toggle}
-          recruit={(j) => {
-            setTarget(j);
-            open(1);
-          }}
-        />
       )}
     </div>
   );

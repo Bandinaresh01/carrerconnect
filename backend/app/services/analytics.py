@@ -5,6 +5,7 @@ from collections import Counter
 from sqlalchemy import func, select
 
 from ..db import Event, Job, Record, Resume
+from .intelligence import CONFIRMED
 
 
 def stats(db):
@@ -18,7 +19,7 @@ def stats(db):
         shortlisted=sum(j.saved for j in jobs),
         resumes=db.scalar(select(func.count(Resume.id))),
         prepared=len(invitations),
-        sent=sum(r.data["state"] == "Sent" for r in invitations),
+        sent=sum(r.data["state"] in CONFIRMED for r in invitations),
         applied=len(applied),
         interview_percent=round(
             100 * len(interviews & applied) / max(1, len(applied)), 1

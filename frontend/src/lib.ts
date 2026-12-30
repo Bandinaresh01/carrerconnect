@@ -37,6 +37,10 @@ export type Person = {
   position: string;
   company: string;
   sample?: boolean;
+  domain?: string;
+  verified_on?: string;
+  years?: number;
+  source?: string;
   connected: string;
   email: string;
 };
@@ -89,6 +93,11 @@ export type State = {
   }[];
   queue: {
     record_id: string;
+    contact_id?: number;
+    job_id?: number;
+    resume_id?: number;
+    history?: { state: string; at: string }[];
+    alternative?: boolean;
     name: string;
     message: string;
     link?: string;
@@ -138,6 +147,7 @@ export type State = {
     mcp: string;
     oauth: boolean;
     alerts: boolean;
+    can_refresh: boolean;
     boards: string;
   };
 };

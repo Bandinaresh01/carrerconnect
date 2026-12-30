@@ -186,6 +186,38 @@ def run(base, token, outbox):
         )
         click("Mark as sent")
         handoff.wait_for(state="detached")
+        click("Companies")
+        click("Company intelligence")
+        page.get_by_text("Ranked openings").wait_for()
+        page.get_by_text("Edit contact evidence").first.click()
+        page.get_by_label("Known domain or skills").fill("Python, SQL")
+        page.get_by_label("Known years of experience").fill("4")
+        click("Save evidence")
+        page.get_by_text("4 years reported", exact=False).first.wait_for()
+        page.get_by_role("checkbox").first.check()
+        page.get_by_role("button", name="Prepare drafts").click()
+        area = page.get_by_label("Review personal note")
+        prior = area.input_value()
+        click("Regenerate message")
+        page.wait_for_function(
+            "(prior) => document.querySelector('textarea').value !== prior", arg=prior
+        )
+        area.fill("x" * 201)
+        assert page.get_by_role("button", name="Reviewed · mark ready").is_disabled()
+        note = "Hello! Could you refer me for this position?"
+        area.fill(note)
+        click("Reviewed · mark ready")
+        row = page.locator("article").filter(has_text=note)
+        row.get_by_role("button", name="Mark as sent").click()
+        row.get_by_role("button", name="Confirm accepted").click()
+        row.get_by_text("Priya Rao · Example · Accepted").wait_for()
+        click("LinkedIn")
+        page.get_by_role(
+            "button", name="Company intelligence", exact=True
+        ).first.wait_for()
+        page.get_by_placeholder("All companies").fill("Unknown")
+        page.get_by_text("No matching openings.", exact=False).wait_for()
+        click("Reset filters")
         for width in [390, 1100]:
             page.set_viewport_size(dict(width=width, height=900))
             for title in [
@@ -208,6 +240,8 @@ def run(base, token, outbox):
                 "dashboard",
                 "profile",
                 "jobs",
+                "companies",
+                "company/1",
                 "details/1",
                 "resumes/1",
                 "connections",

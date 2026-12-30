@@ -4,6 +4,8 @@ A React and FastAPI application for managing a job search, tailoring a resume fr
 
 ## LinkedIn
 
+See the [Company Intelligence and invitation guide](NETWORK_REPORT.md) for discovery filters, ranking rules, analytics and verification results.
+
 Open **LinkedIn** to search jobs and recruiters, save listings, compare resume skills and prepare manual invitations. See [LinkedIn setup and permissions](LINKEDIN.md) to activate profile linking and sign-in for existing members.
 
 ## Start locally

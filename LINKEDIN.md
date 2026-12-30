@@ -36,12 +36,14 @@ For Docker use `docker compose up --build -d` instead. Open the exact BASE_URL i
 
 ## Job search and networking
 
+The [workspace guide](NETWORK_REPORT.md) covers employer analytics, job-specific professional matching, status transitions, API routes and verification.
+
 | Action | How it works |
 |---|---|
-| Find Jobs | Title, skills and company become search keywords. Location, experience and workplace are passed as LinkedIn website filters. LinkedIn controls results and may change or ignore website filters. Confirm filters on its results page. |
+| Find Jobs | Refresh configured employer boards for in-app cards. In the external LinkedIn search form, title, skills and company become search keywords. Location, experience and workplace are passed as LinkedIn website filters. LinkedIn controls results and may change or ignore website filters. Confirm filters on its results page. |
 | Save job | Copy the selected listing URL and enter its title, employer, location and description. A URL containing a numeric job ID is required. Tracking parameters are removed. Saving the same ID updates the locally entered details and bookmarks it. The original listing opens on LinkedIn for review and application. |
-| AI Job Recommendations | Ranks current workspace LinkedIn listings added manually or through supported alerts. Uses the existing six-factor resume scorer, shows missing skills and suggests evidence to emphasize. No model-generated qualifications or live LinkedIn recommendations are implied. Manual and alert listings remain unverified. |
-| Find Recruiters and Find Connections | Search people on LinkedIn or select a matching contact from your own imported CSV. Only entered search terms are placed in external search links. Imported connections are existing contacts, so use Message on LinkedIn if you are already connected. |
+| AI Job Recommendations | Ranks non-expired workspace listings from public boards, manual entries and supported alerts. Uses the existing six-factor resume scorer, shows missing skills and suggests evidence to emphasize. No model-generated qualifications or live LinkedIn recommendations are implied. Manual and alert listings remain unverified. |
+| Find Recruiters and Find Connections | Search people on LinkedIn or select a matching contact from your own imported CSV. The external search link includes search terms, the selected company when applicable and the recruiter keyword in recruiter mode. Imported connections are existing contacts, so use Message on LinkedIn if you are already connected. |
 | Connection Requests | Paste a profile URL, select a target role and generate or edit a note. The server enforces a 200-character limit. Copy the note and choose Send Connection Request to open the profile. You decide whether to send on LinkedIn. Mark as sent manually. LinkedIn controls invitation availability, note limits and acceptance. |
 
 LinkedIn identity permissions provide neither a job feed nor access to arbitrary profiles, connection graphs, invitations, messaging or acceptance status. Those require separate approved products and contractual permissions where offered. No automatic submission, scraping or private endpoints are used. No partner adapter is enabled by these credentials.

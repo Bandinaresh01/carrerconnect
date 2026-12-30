@@ -27,6 +27,7 @@ from backend.app.schemas import Short, candidate
 from backend.app.services import (
     analytics,
     contacts,
+    intelligence,
     jobs,
     matching,
     parsing,
@@ -299,21 +300,53 @@ def import_linkedin_connections(content_base64: Upload) -> dict[str, Any]:
 
 
 @expose()
-def find_company_connections(company: Short) -> dict[str, Any]:
-    """Return imported connections for this employer, including matching jobs. No live LinkedIn access."""
-    from sqlalchemy import select
-
+def find_company_connections(
+    company: Short, job_id: PositiveInt | None = None
+) -> dict[str, Any]:
+    """Read imported contacts, optionally ranked for one job, and non-expired roles."""
     with transaction() as db:
+        key = contacts.company_key(company)
+        if job_id:
+            job = require(db, Job, job_id)
+            if (
+                contacts.company_key(job.data["company"]) != key
+                or job.data["source"] == "Sample"
+            ):
+                raise ValueError("Choose a job at this company")
+            people = intelligence.ranked(db, job)
+        else:
+            people = [p for p in contacts.contacts(db, company) if not p.get("sample")]
         return {
             "contacts": [
-                {k: p[k] for k in ("id", "name", "position", "company", "url")}
-                for p in contacts.contacts(db, company)[:100]
+                {
+                    k: p[k]
+                    for k in (
+                        "id",
+                        "name",
+                        "position",
+                        "company",
+                        "url",
+                        "source",
+                        "verified_on",
+                        "kind",
+                        "common",
+                        "points",
+                        "score",
+                        "priority",
+                    )
+                    if k in p
+                }
+                for p in people[:100]
             ],
             "jobs": [
-                dict(job_id=j.id, title=j.data["title"])
-                for j in db.scalars(select(Job))
-                if contacts.company_key(j.data["company"])
-                == contacts.company_key(company)
+                dict(
+                    job_id=j.id,
+                    title=j.data["title"],
+                    score=j.match.get("score"),
+                    status=j.data.get("status"),
+                )
+                for j in intelligence.openings(db)
+                if contacts.company_key(j.data["company"]) == key
             ],
         }
 

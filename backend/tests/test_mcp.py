@@ -51,5 +51,11 @@ def test_mcp(client):
         == 1
     )
     assert call("find_company_connections", company="Example")["contacts"]
+    ranked = call("find_company_connections", company="Example", job_id=1)["contacts"][
+        0
+    ]
+    assert ranked["points"]["company"] == 25 and ranked["score"] == sum(
+        ranked["points"].values()
+    )
     assert call("generate_referral_message", contact_id=1, job_id=1)["length"] <= 200
     assert call("get_job_application_history")["history"] == []
