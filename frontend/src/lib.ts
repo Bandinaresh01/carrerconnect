@@ -178,7 +178,7 @@ export function ago(s: string) {
       ? h + "h ago"
       : Math.floor(h / 24) + "d ago";
 }
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\\/+$/, "");
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
 
 export async function request(
   path: string,
