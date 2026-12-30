@@ -1110,3 +1110,28 @@ small i {
     margin-top: -10px;
   }
 }
+.form .switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.form .switch input {
+  width: auto;
+  accent-color: var(--purple);
+}
+.sidebar .strength {
+  flex-shrink: 0;
+}
+@media (max-height: 960px) {
+  .sidebar nav button {
+    height: 39px;
+    margin-bottom: 2px;
+  }
+  .sidebar nav {
+    padding-bottom: 17px;
+  }
+}
+.dialog,
+.message {
+  overflow-wrap: anywhere;
+}

@@ -32,6 +32,9 @@ def company_key(company):
 def import_csv(db, filename, data):
     if not filename.lower().endswith(".csv") or len(data) > LIMIT:
         raise ValueError("Choose a Connections.csv up to 5 MiB")
+    from ..scanning import scan
+
+    scan(data)
     try:
         text = data.decode("utf-8-sig")
         lines = text.splitlines()
@@ -98,3 +101,23 @@ def contacts(db, company=""):
     if company:
         stmt = stmt.filter_by(company=company_key(company))
     return [dict(**p.info, url=p.url, id=p.id, key=p.company) for p in db.scalars(stmt)]
+
+
+def ranked(db, job):
+    import re
+
+    def words(text):
+        return set(re.findall(r"\w+", text.casefold())) - {
+            "i",
+            "ii",
+            "senior",
+            "junior",
+            "the",
+            "a",
+            "of",
+        }
+
+    people = contacts(db, job.data["company"])
+    for p in people:
+        p["common"] = sorted(words(p["position"]) & words(job.data["title"]))
+    return sorted(people, key=lambda p: (-len(p["common"]), p["name"]))

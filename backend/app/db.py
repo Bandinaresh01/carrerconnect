@@ -38,7 +38,7 @@ class Resume(Base):
     __tablename__ = "resumes"
     __table_args__ = (UniqueConstraint("job_id", "version"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"))
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), index=True)
     version: Mapped[int]
     created: Mapped[str] = mapped_column(default=now)
     snapshot: Mapped[dict] = mapped_column(JSON)
@@ -51,14 +51,15 @@ class Contact(Base):
     __tablename__ = "contacts"
     id: Mapped[int] = mapped_column(primary_key=True)
     url: Mapped[str] = mapped_column(unique=True)
-    company: Mapped[str]
+    company: Mapped[str] = mapped_column(index=True)
     info: Mapped[dict] = mapped_column(JSON)
 
 
 class Event(Base):
+    details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     __tablename__ = "history"
     id: Mapped[int] = mapped_column(primary_key=True)
-    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"))
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), index=True)
     resume_id: Mapped[int | None] = mapped_column(ForeignKey("resumes.id"))
     status: Mapped[str]
     created: Mapped[str] = mapped_column(default=now)
@@ -76,7 +77,9 @@ Session = sessionmaker(engine, expire_on_commit=False)
 
 @contextmanager
 def transaction():
-    with Session.begin() as db:
+    from .tenancy import identity, routed
+
+    with routed(identity.get()) as db:
         yield db
 
 
@@ -90,3 +93,92 @@ def require(db, model, key):
     if row is None:
         raise ValueError("Record not found")
     return row
+
+
+# Identity and session records always live in the control database.
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(unique=True)
+    password: Mapped[str]
+    verified: Mapped[bool] = mapped_column(default=False)
+    role: Mapped[str] = mapped_column(default="member")
+    challenge: Mapped[str | None] = mapped_column(unique=True)
+    deadline: Mapped[int] = mapped_column(default=0)
+    otp: Mapped[str] = mapped_column(default="")
+    last_step: Mapped[int] = mapped_column(default=0)
+    recovery: Mapped[list] = mapped_column(JSON, default=list)
+    api_key: Mapped[str | None] = mapped_column(unique=True, index=True)
+    connector: Mapped[str | None] = mapped_column(unique=True)
+    permission: Mapped[str] = mapped_column(default="read")
+    subject: Mapped[str | None] = mapped_column(unique=True)
+
+
+class Login(Base):
+    __tablename__ = "sessions"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    account: Mapped[str] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    until: Mapped[int]
+    client: Mapped[str]
+
+
+class Audit(Base):
+    __tablename__ = "audit"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    actor: Mapped[str] = mapped_column(index=True)
+    action: Mapped[str]
+    created: Mapped[str] = mapped_column(default=now)
+
+
+class Window(Base):
+    __tablename__ = "throttle"
+    key: Mapped[str] = mapped_column(primary_key=True)
+    count: Mapped[int]
+    until: Mapped[int] = mapped_column(index=True)
+
+
+class Record(Base):
+    """Tenant activity, task status and integration state. Typed at service boundaries."""
+
+    __tablename__ = "records"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(index=True)
+    created: Mapped[str] = mapped_column(default=now, index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+class Share(Base):
+    __tablename__ = "shares"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    resume_id: Mapped[int] = mapped_column(ForeignKey("resumes.id"), index=True)
+    fmt: Mapped[str]
+    provider: Mapped[str]
+    expires: Mapped[int] = mapped_column(index=True)
+    revoked: Mapped[bool] = mapped_column(default=False)
+    hits: Mapped[int] = mapped_column(default=0)
+    created: Mapped[str] = mapped_column(default=now)
+
+
+def record(db, kind, data, key=None):
+    import secrets
+
+    r = Record(id=key or secrets.token_hex(16), kind=kind, data=data)
+    db.merge(r)
+    return r.id
+
+
+def records(db, kind, limit=100, offset=0):
+    from sqlalchemy import select
+
+    return [
+        dict(**r.data, record_id=r.id, recorded=r.created)
+        for r in db.scalars(
+            select(Record)
+            .filter_by(kind=kind)
+            .order_by(Record.created.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ]

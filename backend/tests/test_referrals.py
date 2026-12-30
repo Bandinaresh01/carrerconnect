@@ -31,3 +31,25 @@ def test_journey(client):
         == 200
     )
     assert client.get("/api/workspace").json()["history"][0]["status"] == "Applied"
+
+
+def test_queue_and_stats(client):
+    version(client)
+    client.post("/api/contacts", files={"file": ("Connections.csv", CSV)})
+    row = client.post("/api/queue", json={"contact_id": 1, "job_id": 1}).json()
+    assert len(row["message"]) <= 200
+    assert client.post("/api/queue/" + row["record_id"] + "/sent", json={}).is_success
+    for status in ["Applied", "Interview"]:
+        assert client.post(
+            "/api/tracker", json={"job_id": 1, "status": status, "notes": "=test"}
+        ).is_success
+    stats = client.get("/api/statistics").json()
+    assert stats["sent"] == 1 and stats["interview_percent"] == 100
+    assert "'=test" in client.get("/api/export").text
+
+
+def test_partner_denied():
+    from backend.app.integrations.partner import deliver
+
+    with pytest.raises(ValueError):
+        deliver(None, "unused", consent=True)

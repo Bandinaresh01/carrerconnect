@@ -8,3 +8,8 @@ frontend/node_modules
 **/.pytest_cache
 **/.ruff_cache
 **/*.db
+**/.env*
+**/*.eml
+**/*.dump
+**/*.pem
+**/pg_service.conf

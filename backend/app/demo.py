@@ -208,6 +208,8 @@ def install_demo(app, authorize, session):
     if (
         settings.ai_provider != "local"
         or settings.imap_host
+        or settings.adzuna_key
+        or settings.redis_url
         or settings.google_client_id
     ):
         raise RuntimeError("Run previews separately without integration credentials")

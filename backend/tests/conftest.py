@@ -5,7 +5,17 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
+for name in ("CC_SECRET_ID", "CC_SECRETS_DIR"):
+    os.environ.pop(name, None)
 os.environ.update(
+    PRODUCTION="false",
+    REDIS_URL="",
+    SMTP_HOST="",
+    REGISTRATION="true",
+    CLAMD_SOCKET="",
+    ADZUNA_KEY="",
+    STORAGE_PROVIDER="drive",
+    SHORT_ORIGIN="",
     DATABASE_URL="sqlite://",
     APP_TOKEN=secrets.token_urlsafe(),
     MCP_TOKEN=secrets.token_urlsafe(),
@@ -30,7 +40,11 @@ from backend.app.main import app
 
 
 @pytest.fixture(autouse=True)
-def isolated():
+def isolated(monkeypatch, tmp_path):
+    from backend.app.config import settings
+
+    monkeypatch.setattr(settings, "tenant_dir", str(tmp_path / "tenants"))
+    monkeypatch.setattr(settings, "local_outbox", str(tmp_path / "outbox"))
     engine = create_engine(
         "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
     )

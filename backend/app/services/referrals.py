@@ -1,20 +1,24 @@
+from datetime import date
 from typing import Literal
 
-from pydantic import PositiveInt
+from pydantic import Field, PositiveInt
 from sqlalchemy import select
 
-from ..db import Contact, Event, Job, Resume, require
+from ..db import Contact, Event, Job, Record, Resume, Share, now, record, require
 from ..schemas import Input
 from .contacts import company_key
+from .sharing import info
 
 
 class Referral(Input):
+    alternative: bool = False
+    link_id: str = ""
     job_id: PositiveInt
     contact_id: PositiveInt
     resume_id: PositiveInt | None = None
 
 
-def compose(first, role, company, link="", skill=""):
+def compose(first, role, company, link="", skill="", alternative=False, required=False):
     intro = f"Hi {first},"
     target = f"{role} at {company}"
     options = [
@@ -27,7 +31,13 @@ def compose(first, role, company, link="", skill=""):
             0,
             f"{intro} I’m interested in {target}. My background includes {skill}. Would you be open to a referral? Thanks!",
         )
-    for tail in [f" Resume: {link}", ""] if link else [""]:
+    if alternative:
+        options = options[1:] + options[:1]
+    for tail in (
+        ([f" Resume: {link}"] if required else [f" Resume: {link}", ""])
+        if link
+        else [""]
+    ):
         for template in options:
             msg = template + tail
             if len(msg) <= 200:
@@ -47,9 +57,20 @@ def referral(db, request):
         cv = require(db, Resume, request.resume_id)
         if cv.job_id != job.id:
             raise ValueError("Choose a resume for this job")
-        link = next(
-            (f["webViewLink"] for f in cv.drive.values() if f.get("public")), ""
+        links = db.scalars(
+            select(Share).where(Share.resume_id == cv.id).order_by(Share.created.desc())
         )
+        link = next(
+            (
+                info(lk)["url"]
+                for lk in links
+                if info(lk)["active"]
+                and (not request.link_id or lk.id == request.link_id)
+            ),
+            "",
+        )
+    if request.link_id and not link:
+        raise ValueError("Select a valid active link for this resume")
     skills = job.match.get("matching", [])
     return dict(
         **compose(
@@ -58,15 +79,38 @@ def referral(db, request):
             job.data["company"],
             link,
             skills[0] if skills else "",
+            request.alternative,
+            True,
         ),
         url=person.url,
+        link=link,
+        alternative=request.alternative,
     )
 
 
 class Update(Input):
     job_id: PositiveInt
     resume_id: PositiveInt | None = None
-    status: Literal["Saved", "Applied", "Interview", "Offer", "Rejected"]
+    status: Literal[
+        "Discovered",
+        "Saved",
+        "Interested",
+        "Resume Prepared",
+        "Referral Prepared",
+        "Referral Sent",
+        "Applied",
+        "Assessment",
+        "Interview",
+        "Offer",
+        "Selected",
+        "Rejected",
+        "Withdrawn",
+    ]
+    notes: str = Field(default="", max_length=4000)
+    result: str = Field(default="", max_length=300)
+    follow_up: date | None = None
+    application_date: date | None = None
+    contact_id: PositiveInt | None = None
 
 
 def track(db, data):
@@ -74,7 +118,17 @@ def track(db, data):
     if data.resume_id and require(db, Resume, data.resume_id).job_id != row.id:
         raise ValueError("Resume belongs to another job")
     row.saved = True
-    db.add(Event(**data.model_dump()))
+    if data.contact_id and require(db, Contact, data.contact_id).company != company_key(
+        row.data["company"]
+    ):
+        raise ValueError("Wrong company")
+    main = {"job_id", "resume_id", "status"}
+    db.add(
+        Event(
+            **data.model_dump(include=main),
+            details=data.model_dump(mode="json", exclude=main),
+        )
+    )
     db.flush()
     return history(db, row.id)
 
@@ -90,6 +144,50 @@ def history(db, job_id=None):
             resume_id=e.resume_id,
             status=e.status,
             created=e.created,
+            **(e.details or {}),
         )
         for e in db.scalars(stmt)
     ]
+
+
+def prepare(db, data):
+    draft = referral(db, data)
+    person = require(db, Contact, data.contact_id)
+    job = require(db, Job, data.job_id)
+    item = {
+        **draft,
+        **data.model_dump(),
+        "name": person.info["name"],
+        "sample": person.info.get("sample", False),
+        "company": job.data["company"],
+        "title": job.data["title"],
+        "state": "Pending",
+    }
+    key = record(db, "invitation", item)
+    track(
+        db,
+        Update(
+            job_id=job.id,
+            contact_id=person.id,
+            resume_id=data.resume_id,
+            status="Referral Prepared",
+        ),
+    )
+    return dict(**item, record_id=key)
+
+
+def sent(db, key):
+    row = require(db, Record, key)
+    if row.kind != "invitation" or row.data["state"] != "Pending":
+        raise ValueError("No pending invitation")
+    row.data = {**row.data, "state": "Sent", "sent": now()}
+    track(
+        db,
+        Update(
+            job_id=row.data["job_id"],
+            resume_id=row.data["resume_id"],
+            contact_id=row.data["contact_id"],
+            status="Referral Sent",
+        ),
+    )
+    return row.data

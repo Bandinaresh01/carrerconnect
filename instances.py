@@ -45,6 +45,7 @@ def create(name, port):
     data = data.replace(
         "TOKEN_KEY=\n", "TOKEN_KEY=" + Fernet.generate_key().decode() + "\n"
     )
+    data = data.replace("REGISTRATION=true", "REGISTRATION=false")
     data = data.replace("http://localhost:3000", f"http://{name}.localhost:{port}")
     data = data.replace("sqlite:///storage/career.db", f"sqlite:///{path}/career.db")
     with os.fdopen(
@@ -62,7 +63,18 @@ def configuration(name):
     data = dotenv_values(file, interpolate=False)
     required = set(dotenv_values(ROOT / ".env.example")) | {"APP_PORT", "DEMO"}
     if (
-        set(data) != required
+        not set(data) <= required
+        or not {
+            "APP_TOKEN",
+            "MCP_TOKEN",
+            "TOKEN_KEY",
+            "POSTGRES_PASSWORD",
+            "DATABASE_URL",
+            "BASE_URL",
+            "APP_PORT",
+            "DEMO",
+        }
+        <= set(data)
         or any(v is None for v in data.values())
         or data["DEMO"] != "false"
     ):
@@ -110,7 +122,7 @@ def launch(name, mode):
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in data and not k.startswith(("COMPOSE_", "CC_ENV_"))
+        if k not in data and not k.startswith(("COMPOSE_", "CC_"))
     }
     os.chdir(ROOT)
     if mode == "local":

@@ -1,0 +1,41 @@
+# Local development overlay for docker-compose.yml
+x-worker: &worker
+  build: .
+  env_file: ${CC_ENV_FILE:-.env}
+  environment:
+    DATABASE_URL: postgresql+psycopg://career:${POSTGRES_PASSWORD:?Run python setup_local.py first}@db:5432/career
+    REDIS_URL: redis://broker:6379/0
+  depends_on:
+    app:
+      condition: service_healthy
+  volumes:
+    - mail:/app/storage
+  restart: unless-stopped
+
+services:
+  broker:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      retries: 10
+    volumes:
+      - brokerdata:/data
+  app:
+    environment:
+      REDIS_URL: redis://broker:6379/0
+    depends_on:
+      broker:
+        condition: service_healthy
+    volumes:
+      - mail:/app/storage
+  worker:
+    <<: *worker
+    command: ["celery","-A","backend.app.worker:celery","worker","--concurrency=2","-l","WARNING"]
+  beat:
+    <<: *worker
+    command: ["celery","-A","backend.app.worker:celery","beat","-s","/tmp/beat","-l","WARNING"]
+volumes:
+  brokerdata:
+  mail:

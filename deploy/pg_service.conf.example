@@ -1,0 +1,8 @@
+[careerconnect]
+host=postgres.example.internal
+port=5432
+dbname=career
+user=backup_reader
+sslmode=verify-full
+sslrootcert=/run/pg/ca.pem
+# Inject password via the managed secret containing this file.

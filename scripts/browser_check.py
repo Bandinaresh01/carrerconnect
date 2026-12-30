@@ -15,8 +15,17 @@ import httpx
 from docx import Document
 from playwright.sync_api import sync_playwright
 
+if (
+    os.getenv("CC_SECRET_ID")
+    or os.getenv("CC_SECRETS_DIR")
+    or os.getenv("PRODUCTION", "").lower() in {"1", "yes", "true"}
+):
+    raise SystemExit(
+        "Run this check in a separate development environment without managed secrets."
+    )
 
-def run(base, token):
+
+def run(base, token, outbox):
     with sync_playwright() as p:
         b = p.chromium.launch(
             executable_path=shutil.which("chromium"), args=["--no-sandbox"]
@@ -32,6 +41,34 @@ def run(base, token):
         def click(t):
             page.get_by_role("button", name=t, exact=True).first.click(timeout=30000)
 
+        from email import policy
+        from email.parser import BytesParser
+
+        click("Create account")
+        email = "member@example.org"
+        password = secrets.token_urlsafe(24)
+        page.locator("input[name=email]").fill(email)
+        page.locator("input[name=password]").fill(password)
+        click("Create account")
+        page.get_by_text("Check your email", exact=False).wait_for()
+        message = BytesParser(policy=policy.default).parsebytes(
+            next(outbox.glob("*.eml")).read_bytes()
+        )
+        link = message.get_content().strip().splitlines()[-1]
+        assert link.startswith(base + "/#verify/")
+        page.goto("about:blank")
+        page.goto(link)
+        click("Verify email")
+        page.get_by_text("Done. Sign in", exact=False).wait_for()
+        page.locator("input[name=email]").fill(email)
+        page.locator("input[name=password]").fill(password)
+        click("Sign in")
+        click("Security Settings")
+        page.get_by_text("Personal API access").wait_for()
+        click("Account Settings")
+        page.on("dialog", lambda dialog: dialog.accept())
+        click("Sign out on all devices")
+        click("Owner token")
         page.locator("input[type=password]").fill(token)
         click("Open workspace")
         click("My Profile")
@@ -85,6 +122,14 @@ def run(base, token):
             page.locator("a", has_text="Open LinkedIn profile").get_attribute("href")
             == "https://www.linkedin.com/in/example"
         )
+        click("Regenerate message")
+        page.wait_for_timeout(900)
+        click("Copy message")
+        prepared = page.evaluate("navigator.clipboard.readText()")
+        click("Add to queue")
+        page.get_by_text(prepared, exact=True).wait_for()
+        click("Mark as sent")
+        page.get_by_text("Priya Rao · Example · Sent").wait_for()
         click("Application Tracker")
         click("Track job")
         page.locator("select[name=status]").select_option("Applied")
@@ -104,6 +149,10 @@ def run(base, token):
                 "referrals/1",
                 "tracker",
                 "integrations",
+                "queue",
+                "links",
+                "account",
+                "security",
             ]:
                 page.goto(f"{base}/#" + route)
                 page.wait_for_timeout(180)
@@ -131,12 +180,18 @@ if __name__ == "__main__":
             MCP_TOKEN=secrets.token_urlsafe(32),
             TOKEN_KEY=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
             BASE_URL=base,
+            LOCAL_OUTBOX=temp,
             MCP_ISSUER="",
             GOOGLE_CLIENT_ID="",
             GOOGLE_CLIENT_SECRET="",
             AI_PROVIDER="local",
             DEMO="false",
             IMAP_HOST="",
+            REDIS_URL="",
+            SMTP_HOST="",
+            REGISTRATION="true",
+            PRODUCTION="false",
+            CLAMD_SOCKET="",
         )
         subprocess.run(
             [sys.executable, "-m", "alembic", "upgrade", "head"], env=env, check=True
@@ -163,7 +218,7 @@ if __name__ == "__main__":
                 except httpx.TransportError:
                     pass
                 time.sleep(0.5)
-            run(base, token)
+            run(base, token, Path(temp))
         finally:
             process.terminate()
             process.wait(timeout=30)

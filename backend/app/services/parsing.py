@@ -42,6 +42,9 @@ def extract(filename, content):
     ext = Path(filename).suffix.lower()
     if not content or len(content) > LIMIT:
         raise ValueError("Choose a non-empty PDF or DOCX up to 5 MiB")
+    from ..scanning import scan
+
+    scan(content)
     try:
         if ext == ".pdf" and content.startswith(b"%PDF-"):
             with pymupdf.open(stream=content, filetype="pdf") as pdf:

@@ -54,9 +54,16 @@ def tailor(profile, job):
             ordered = (selected + [i for i in ordered if i not in selected])[:cap]
         separator = ", " if key == "skills" else "\n\n"
         data[key] = separator.join(values[i] for i in ordered)
+    body = "\n".join(data.values())
+    present = [k for k in job["skills"] if contains(body, k)]
     data["target"] = job["title"] + " at " + job["company"]
     return {
         "sections": data,
+        "ats": {
+            "matched": present,
+            "missing": [k for k in job["skills"] if k not in present],
+            "coverage": round(len(present) * 100 / max(1, len(job["skills"]))),
+        },
         "provider": settings.ai_provider if ranking else "local",
         "keywords": job["skills"],
     }
@@ -128,6 +135,13 @@ def metadata(row):
 def generate(db, job_id):
     job = require(db, Job, job_id)
     snapshot = tailor(candidate(db).profile, job.data)
+    previous = db.scalar(
+        select(Resume).filter_by(job_id=job_id).order_by(Resume.version.desc())
+    )
+    before = previous.snapshot["sections"] if previous else candidate(db).profile
+    snapshot["changed"] = [
+        k for k, v in snapshot["sections"].items() if before.get(k) != v
+    ]
     pdf, docx = render(snapshot["sections"])
     version = (
         db.scalar(select(func.max(Resume.version)).where(Resume.job_id == job_id)) or 0

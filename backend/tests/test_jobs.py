@@ -87,3 +87,46 @@ def test_mail_import(client, monkeypatch):
     assert client.post("/api/search", json={"alerts": True}).json()["fetched"] == 1
     assert sources == ["lever:example"]
     inbox.select.assert_called_once_with(boards.settings.imap_folder, readonly=True)
+
+
+def test_expiry(client, monkeypatch):
+    monkeypatch.setattr(boards.settings, "job_boards", "lever:example")
+    for number in [1, 2]:
+        monkeypatch.setattr(
+            boards,
+            "read_board",
+            lambda src, n=number: [{**JOB, "source": src, "url": JOB["url"] + str(n)}],
+        )
+        assert client.post("/api/search", json={"refresh": True}).json()["fetched"] == 1
+    assert client.get("/api/jobs/1").json()["status"] == "expired"
+    assert len(client.post("/api/search", json={}).json()["jobs"]) == 1
+
+
+def test_adzuna_and_sites(client, monkeypatch):
+    from unittest.mock import Mock
+
+    from backend.app.integrations import job_sources
+
+    monkeypatch.setattr(boards.settings, "adzuna_id", "example")
+    monkeypatch.setattr(boards.settings, "adzuna_key", "example")
+    response = Mock()
+    response.json.return_value = {
+        "results": [
+            {
+                "title": "Python intern",
+                "company": {"display_name": "Example"},
+                "location": {"display_name": "Hyderabad"},
+                "redirect_url": "https://www.adzuna.in/jobs/details/42",
+                "description": "Python internship",
+                "created": "2026-01-01",
+                "salary_min": 12345,
+            }
+        ]
+    }
+    monkeypatch.setattr(job_sources.httpx, "get", lambda *a, **kw: response)
+    row = client.post(
+        "/api/search", json={"refresh": True, "level": "Internship"}
+    ).json()["jobs"][0]
+    assert row["source"] == "adzuna" and row["salary"] == "12345"
+    for site, source in job_sources.SITES.items():
+        assert job_sources.source_for("https://www." + site + "/jobs/42") == source

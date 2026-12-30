@@ -20,7 +20,7 @@ def test_mcp(client):
     assert rpc("tools/list").status_code == 401
     client.headers["authorization"] = "Bearer " + os.environ["MCP_TOKEN"]
     tools = rpc("tools/list").json()["result"]["tools"]
-    assert len(tools) == 12
+    assert len(tools) == 17
 
     def call(name, **args):
         r = rpc("tools/call", name=name, arguments=args).json()["result"]

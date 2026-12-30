@@ -197,7 +197,14 @@ export function JobRow({
             <i /> <MapPin size={13} />
             {j.location}
             <i />
-            {ago(j.created)}
+            {j.source === "Sample"
+              ? "Sample"
+              : j.status === "active"
+                ? "Verified"
+                : j.status === "expired"
+                  ? "Expired"
+                  : "Unverified"}{" "}
+            · {ago(j.created)}
           </small>
         </span>
         <Match job={j} />
@@ -279,7 +286,9 @@ export function Metrics({
       icon: Target,
       c: "#10b58a",
       page: "matches",
-      items: data.jobs.filter((j) => (j.match.score ?? 0) >= 75),
+      items: data.jobs.filter(
+        (j) => j.status !== "expired" && (j.match.score ?? 0) >= 75,
+      ),
     },
     {
       title: "Resumes created",
@@ -293,8 +302,9 @@ export function Metrics({
       icon: Users,
       c: "#f69036",
       page: "referrals",
-      items: data.jobs.filter((j) =>
-        data.contacts.some((p) => p.key === j.key),
+      items: data.jobs.filter(
+        (j) =>
+          j.status !== "expired" && data.contacts.some((p) => p.key === j.key),
       ),
     },
   ];
@@ -364,7 +374,13 @@ export function Metrics({
     </div>
   );
 }
-export function Chart({ counts }: { counts: number[] }) {
+export function Chart({
+  counts,
+  labels = statuses,
+}: {
+  counts: number[];
+  labels?: string[];
+}) {
   const total = counts.reduce((a, b) => a + b, 0);
   let offset = 0;
   return (
@@ -389,7 +405,7 @@ export function Chart({ counts }: { counts: number[] }) {
                 cy="60"
                 r="51"
                 pathLength="100"
-                stroke={colors[i]}
+                stroke={colors[i % colors.length]}
                 fill="none"
                 strokeWidth="15"
                 strokeDasharray={Math.max(0.2, len - 1) + " 100"}
@@ -405,9 +421,9 @@ export function Chart({ counts }: { counts: number[] }) {
         </div>
       </div>
       <div className="legend">
-        {statuses.map((s, i) => (
+        {labels.map((s, i) => (
           <div key={s}>
-            <span style={{ background: colors[i] }} />
+            <span style={{ background: colors[i % colors.length] }} />
             {s}
             <b>{counts[i]}</b>
           </div>

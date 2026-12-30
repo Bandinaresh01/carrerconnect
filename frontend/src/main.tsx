@@ -1,3 +1,5 @@
+import { Access, Settings } from "./accounts";
+import { ListChecks, Link2, ShieldCheck, Settings2 } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -57,10 +59,29 @@ const pages = [
   ["connections", "My Connections", Users],
   ["referrals", "Referral Assistant", MessageSquareText],
   ["tracker", "Application Tracker", ChartNoAxesColumn],
+  ["queue", "Invitation Queue", ListChecks],
+  ["links", "Resume Short Links", Link2],
   ["profile", "My Profile", UserRound],
   ["integrations", "Integrations", Blocks],
+  ["account", "Account Settings", Settings2],
+  ["security", "Security Settings", ShieldCheck],
 ] as const;
+const stages = [
+  ...statuses,
+  "Discovered",
+  "Interested",
+  "Resume Prepared",
+  "Referral Prepared",
+  "Referral Sent",
+  "Assessment",
+  "Selected",
+  "Withdrawn",
+];
 const subtitles: Record<string, string> = {
+  queue: "Review drafts, copy a message and record when you send it.",
+  links: "Manage temporary access to verified cloud copies.",
+  account: "Sessions, recommendations and follow-up reminders.",
+  security: "Manage authentication and connector permissions.",
   dashboard: "Here’s what’s happening with your job search today.",
   jobs: "Find openings and compare them with your candidate profile.",
   resumes: "Tailor your experience to a job and keep each version.",
@@ -74,42 +95,6 @@ const subtitles: Record<string, string> = {
 function Empty({ children }: { children: React.ReactNode }) {
   return <div className="empty">{children}</div>;
 }
-function Login({ reload }: { reload: () => void }) {
-  const [msg, set] = useState("");
-  return (
-    <main className="login">
-      <form
-        className="panel form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          try {
-            await request(
-              "login",
-              {},
-              "POST",
-              String(new FormData(e.currentTarget).get("password")),
-            );
-            reload();
-          } catch {
-            set("Check your owner token.");
-          }
-        }}
-      >
-        <Brand />
-        <h1>Sign in</h1>
-        <p>Enter the APP_TOKEN from your private .env file.</p>
-        <input
-          type="password"
-          name="password"
-          placeholder="Owner token"
-          required
-        />
-        <button className="primary">Open workspace</button>
-        {msg}
-      </form>
-    </main>
-  );
-}
 function Root() {
   const [data, set] = useState<State>(),
     [error, fail] = useState("");
@@ -119,11 +104,13 @@ function Root() {
     fail("");
   }
   useEffect(() => {
-    reload().catch((e) => fail(e.message));
+    if (/^#(verify|reset|google)(\/|$)/.test(location.hash))
+      fail("Sign in required");
+    else reload().catch((e) => fail(e.message));
   }, []);
   if (!data)
     return error === "Sign in required" ? (
-      <Login reload={reload} />
+      <Access reload={reload} />
     ) : (
       <div className="login">{error || "Opening workspace…"}</div>
     );
@@ -136,6 +123,11 @@ function Workspace({
   data: State;
   reload: () => Promise<void>;
 }) {
+  const [level, setLevel] = useState(""),
+    [mode, setMode] = useState(""),
+    [days, duration] = useState(14),
+    [fmt, format] = useState("pdf"),
+    [link, chooseLink] = useState("");
   const [route, setRoute] = useState(location.hash.slice(1) || "dashboard");
   const [page, arg, who] = route.split("/");
   const [menu, setMenu] = useState(""),
@@ -155,6 +147,8 @@ function Workspace({
       message: string;
       length: number;
       includes_link: boolean;
+      alternative: boolean;
+      link?: string;
     }>(),
     [csv, setCsv] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -165,6 +159,7 @@ function Workspace({
       setMenu("");
       setModal("");
       setDraft(undefined);
+      chooseLink("");
       version(0);
       window.scrollTo(0, 0);
     }
@@ -235,14 +230,24 @@ function Workspace({
       ? jobs.filter((j) => eligible.some((p) => p.key === j.key))
       : jobs;
   const job = possible.find((j) => j.id === Number(arg)) || possible[0];
-  const people = d.contacts.filter((p) => p.key === job?.key);
+  const relevance = (p: Person) =>
+    p.position
+      .toLowerCase()
+      .split(" ")
+      .filter((w) => job?.title.toLowerCase().includes(w)).length;
+  const people = d.contacts
+    .filter((p) => p.key === job?.key)
+    .sort((a, b) => relevance(b) - relevance(a));
   const person = people.find((p) => p.id === Number(who)) || people[0];
   const versions = d.resumes.filter((r) => r.job_id === job?.id);
   const cv = versions.find((r) => r.id === rid) || versions[0];
   const tracker = jobs
     .map((j) => ({ j, h: d.history.find((h) => h.job_id === j.id) }))
     .filter((x) => x.h || x.j.saved);
-  const counts = statuses.map(
+  const labels = stages.filter(
+    (s) => statuses.includes(s) || tracker.some(({ h }) => h?.status === s),
+  );
+  const counts = labels.map(
     (s) => tracker.filter(({ h }) => (h?.status || "Saved") === s).length,
   );
   const title = pages.find((p) => p[0] === page)?.[1] || "Job Details";
@@ -337,6 +342,7 @@ function Workspace({
         value={cv?.id || ""}
         onChange={(e) => {
           version(+e.target.value);
+          chooseLink("");
           setDraft(undefined);
         }}
       >
@@ -357,8 +363,26 @@ function Workspace({
       </button>
     </Empty>
   );
+  function qualifies(j: Job) {
+    const text = j.experience + " " + j.title + " " + j.description;
+    return (
+      (!mode || j.mode === mode) &&
+      (filter === "Expired"
+        ? j.status === "expired"
+        : j.status !== "expired") &&
+      (!level ||
+        (level === "0–2 years"
+          ? /\b[012]\s*(?:[-–]\s*\d+|\+)?\s*(years?|yrs?)/i.test(text)
+          : level === "Entry level"
+            ? /junior|entry.level|new grad|fresher/i.test(text)
+            : level === "Internship"
+              ? /\bintern(ship)?\b/i.test(text)
+              : /fresher/i.test(text)))
+    );
+  }
   const shown = jobs.filter(
     (j) =>
+      qualifies(j) &&
       q
         .toLowerCase()
         .split(" ")
@@ -372,13 +396,14 @@ function Workspace({
         .replace("bangalore", "bengaluru")
         .includes(loc.toLowerCase().replace("bangalore", "bengaluru")) &&
       (filter === "All jobs" ||
+        filter === "Expired" ||
         (filter === "Saved" ? j.saved : (j.match.score ?? 0) >= 75)),
   );
   const discover = (alerts = false) =>
     act("Searching public sources", async () => {
       const r = await mutate(
         "search",
-        { query: q, location: loc, refresh: !alerts, alerts },
+        { level, mode, query: q, location: loc, refresh: !alerts, alerts },
         "",
       );
       notify(r.fetched + " listings retrieved. " + r.warnings.join(". "));
@@ -386,6 +411,7 @@ function Workspace({
   function generate() {
     act("Tailoring resume", async () => {
       await mutate("jobs/" + job.id + "/resumes", {}, "Resume created");
+      chooseLink("");
       version(0);
     });
   }
@@ -452,7 +478,7 @@ function Workspace({
                     title="Application tracker"
                     action={() => go("tracker")}
                   />
-                  <Chart counts={counts} />
+                  <Chart labels={labels} counts={counts} />
                 </section>
                 <section className="panel referrals">
                   <PanelTitle
@@ -480,6 +506,43 @@ function Workspace({
       case "jobs":
         return (
           <>
+            <div className="buttons">
+              <select
+                aria-label="Role"
+                className="secondary"
+                value={d.preferences.roles.includes(q) ? q : ""}
+                onChange={(e) => query(e.target.value)}
+              >
+                <option value="">All roles</option>
+                {d.preferences.roles.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Experience"
+                className="secondary"
+                value={level}
+                onChange={(e) => setLevel(e.target.value)}
+              >
+                <option value="">Any experience</option>
+                {["Fresher", "0–2 years", "Internship", "Entry level"].map(
+                  (l) => (
+                    <option key={l}>{l}</option>
+                  ),
+                )}
+              </select>
+              <select
+                aria-label="Work mode"
+                className="secondary"
+                value={mode}
+                onChange={(e) => setMode(e.target.value)}
+              >
+                <option value="">All work modes</option>
+                {["Remote", "Hybrid", "On-site"].map((l) => (
+                  <option key={l}>{l}</option>
+                ))}
+              </select>
+            </div>
             <form
               className="panel filters"
               onSubmit={(e) => {
@@ -514,7 +577,7 @@ function Workspace({
             </form>
             <section className="panel">
               <div className="tabs">
-                {["All jobs", "Strong matches", "Saved"].map((s) => (
+                {["All jobs", "Strong matches", "Saved", "Expired"].map((s) => (
                   <button
                     key={s}
                     className={filter === s ? "active" : ""}
@@ -577,6 +640,13 @@ function Workspace({
                   </a>
                 )}
               </div>
+              <p>
+                {job.status} ·{" "}
+                {job.verified
+                  ? "Last checked " + date(job.verified)
+                  : "Verify on the employer website"}{" "}
+                · {job.mode} {job.salary}
+              </p>
               <h2>Job description</h2>
               <p className="pre">{job.description}</p>
             </section>
@@ -598,6 +668,17 @@ function Workspace({
                     <p>{job.match.matching.join(", ") || "None detected"}</p>
                     <b>Missing skills</b>
                     <p>{job.match.missing.join(", ") || "None detected"}</p>
+                    {job.match.education_gap && (
+                      <p>{job.match.education_gap}</p>
+                    )}
+                    {!!job.match.learning_plan?.length && (
+                      <>
+                        <b>Learning plan</b>
+                        {job.match.learning_plan.map((l) => (
+                          <p key={l}>{l}</p>
+                        ))}
+                      </>
+                    )}
                     <b>Relevant projects</b>
                     <p>{job.match.projects.join(" · ") || "None detected"}</p>
                   </>
@@ -716,6 +797,25 @@ function Workspace({
                 <>
                   {selectCV}
                   <small>Ranking provider · {cv.provider}</small>
+                  {cv.ats && (
+                    <p>
+                      ATS keyword coverage · {cv.ats.coverage}%<br />
+                      Missing · {cv.ats.missing.join(", ") || "None"}
+                    </p>
+                  )}
+                  {cv.changed && (
+                    <p>
+                      Changes from{" "}
+                      {cv.version > 1 ? "previous version" : "profile"} ·{" "}
+                      {cv.changed.join(", ") || "None"}
+                    </p>
+                  )}
+                  <button
+                    className="secondary"
+                    onClick={() => go("links/" + job.id)}
+                  >
+                    Manage cloud copies and links
+                  </button>
                   {["pdf", "docx"].map((f) => (
                     <div className="buttons" key={f}>
                       <a
@@ -869,12 +969,33 @@ function Workspace({
                 </select>
               </label>
               {selectCV}
+              <label>
+                Short link
+                <select
+                  value={link}
+                  onChange={(e) => {
+                    chooseLink(e.target.value);
+                    setDraft(undefined);
+                  }}
+                >
+                  <option value="">Latest active link if available</option>
+                  {d.links
+                    .filter((l) => l.active && l.resume_id === cv?.id)
+                    .map((l) => (
+                      <option value={l.id} key={l.id}>
+                        {l.format} · {l.url}
+                      </option>
+                    ))}
+                </select>
+              </label>
               <button
                 className="primary"
                 onClick={() =>
                   act("Drafting", async () =>
                     setDraft(
                       await request("referrals", {
+                        link_id: link,
+                        alternative: draft ? !draft.alternative : false,
                         job_id: job.id,
                         contact_id: person.id,
                         resume_id: cv?.id,
@@ -884,7 +1005,7 @@ function Workspace({
                 }
               >
                 <Sparkles size={16} />
-                Generate message
+                {draft ? "Regenerate message" : "Generate message"}
               </button>
             </section>
             <section className="panel form">
@@ -914,6 +1035,29 @@ function Workspace({
                   <Copy size={16} />
                   Copy message
                 </button>
+                {draft && (
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      act("Preparing", async () => {
+                        await mutate(
+                          "queue",
+                          {
+                            job_id: job.id,
+                            contact_id: person.id,
+                            resume_id: cv?.id,
+                            link_id: draft.link?.split("/").pop() || "",
+                            alternative: draft.alternative,
+                          },
+                          "Invitation prepared",
+                        );
+                        go("queue");
+                      })
+                    }
+                  >
+                    Add to queue
+                  </button>
+                )}
                 {!person.sample && (
                   <a
                     className="secondary"
@@ -946,8 +1090,24 @@ function Workspace({
       case "tracker":
         return (
           <section className="panel">
+            <div className="form">
+              <div className="buttons">
+                <b>{d.stats.applied} applied</b>
+                <b>{d.stats.interview_percent}% interview conversion</b>
+                <b>{d.stats.shortlisted} shortlisted</b>
+                <b>{d.stats.sent} referrals sent</b>
+                <a className="link" href="/api/export">
+                  Export CSV
+                </a>
+              </div>
+              <p>
+                {Object.entries(d.stats.by_company)
+                  .map(([k, v]) => k + " · " + v)
+                  .join("   ")}
+              </p>
+            </div>
             <div className="tabs">
-              {["All", ...statuses].map((s) => (
+              {["All", ...stages].map((s) => (
                 <button
                   key={s}
                   className={status === s ? "active" : ""}
@@ -1001,6 +1161,11 @@ function Workspace({
                     {
                       job_id: job.id,
                       status: p.status,
+                      notes: p.notes,
+                      result: p.result,
+                      application_date: p.application_date || null,
+                      follow_up: p.follow_up || null,
+                      contact_id: Number(p.contact_id) || null,
                       resume_id: Number(p.resume) || null,
                     },
                     "Application tracked",
@@ -1020,7 +1185,7 @@ function Workspace({
                     d.history.find((h) => h.job_id === job.id)?.status
                   }
                 >
-                  {statuses.map((s) => (
+                  {stages.map((s) => (
                     <option key={s}>{s}</option>
                   ))}
                 </select>
@@ -1041,6 +1206,33 @@ function Workspace({
                   ))}
                 </select>
               </label>
+              <label>
+                Applied on
+                <input type="date" name="application_date" />
+              </label>
+              <label>
+                Next follow-up
+                <input type="date" name="follow_up" />
+              </label>
+              <label>
+                Referral contact
+                <select name="contact_id">
+                  <option value="">None</option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Interview notes
+                <textarea name="notes" />
+              </label>
+              <label>
+                Result
+                <input name="result" />
+              </label>
               <button className="primary">Save status</button>
               <button
                 type="button"
@@ -1056,7 +1248,8 @@ function Workspace({
                 .filter((h) => h.job_id === job.id)
                 .map((h) => (
                   <p key={h.id}>
-                    {date(h.created)} · {h.status}{" "}
+                    {date(h.created)} · {h.status} {h.notes} {h.result}{" "}
+                    {h.follow_up && "Follow up " + h.follow_up}
                     {h.resume_id && " · Resume #" + h.resume_id}
                   </p>
                 ))}
@@ -1065,9 +1258,340 @@ function Workspace({
         ) : (
           noJobs
         );
+      case "security":
+      case "account":
+        return (
+          <Settings
+            key={page}
+            data={d}
+            security={page === "security"}
+            reload={reload}
+          />
+        );
+      case "queue":
+        return (
+          <section className="panel form">
+            <h2>
+              {d.stats.prepared} prepared · {d.stats.sent} sent
+            </h2>
+            {!d.queue.length && (
+              <Empty>
+                No invitations yet.
+                <button className="link" onClick={() => go("referrals")}>
+                  Prepare an invitation
+                </button>
+              </Empty>
+            )}
+            {d.queue.map((r) => (
+              <article className="panel form" key={r.record_id}>
+                <b>
+                  {r.name} · {r.company} · {r.state}
+                </b>
+                <p>{r.message}</p>
+                <small>
+                  {r.length} / 200 · {date(r.recorded)}
+                </small>
+                <div className="buttons">
+                  {r.link &&
+                  !d.links.some(
+                    (l) =>
+                      l.url === r.link &&
+                      l.active &&
+                      l.expires * 1000 > Date.now(),
+                  ) ? (
+                    <p>
+                      Resume link expired or revoked. Prepare a new message
+                      before sharing.
+                    </p>
+                  ) : (
+                    <button
+                      className="secondary"
+                      onClick={() => copy(r.message)}
+                    >
+                      Copy message
+                    </button>
+                  )}
+                  {!r.sample && (
+                    <a
+                      className="link"
+                      href={r.url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open LinkedIn profile
+                    </a>
+                  )}
+                  {r.state === "Pending" && (
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        act("Updating", () =>
+                          mutate(
+                            "queue/" + r.record_id + "/sent",
+                            {},
+                            "Marked as sent",
+                          ),
+                        )
+                      }
+                    >
+                      Mark as sent
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </section>
+        );
+      case "links":
+        return (
+          <div className="columns rev">
+            <section className="panel form">
+              <h2>Private cloud storage</h2>
+              {job ? (
+                <>
+                  {selectJob}
+                  {selectCV}
+                  {cv ? (
+                    <>
+                      <label>
+                        File type
+                        <select
+                          value={fmt}
+                          onChange={(e) => format(e.target.value)}
+                        >
+                          <option>pdf</option>
+                          <option>docx</option>
+                        </select>
+                      </label>
+                      <button
+                        className="secondary"
+                        onClick={() => {
+                          if (confirm("Upload this version privately?"))
+                            act("Uploading", () =>
+                              mutate(
+                                "cloud/" + cv.id + "/" + fmt,
+                                { confirm_upload: true },
+                                "Uploaded",
+                              ),
+                            );
+                        }}
+                      >
+                        Upload to {d.settings.storage}
+                      </button>
+                      {cv.drive[fmt]?.public && (
+                        <button
+                          className="link"
+                          onClick={() => {
+                            if (confirm("Remove the public Drive permission?"))
+                              act("Removing", () =>
+                                mutate(
+                                  "drive/" + cv.id + "/" + fmt + "/revoke",
+                                  { confirm_upload: true },
+                                  "Permission removed",
+                                ),
+                              );
+                          }}
+                        >
+                          Revoke public Drive access
+                        </button>
+                      )}
+                      <label>
+                        Link lifetime in days
+                        <input
+                          type="number"
+                          min="1"
+                          max="365"
+                          value={days}
+                          onChange={(e) => duration(+e.target.value)}
+                        />
+                      </label>
+                      <button
+                        className="primary"
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "Anyone with this link can download the resume. Continue?",
+                            )
+                          )
+                            act("Verifying", () =>
+                              mutate(
+                                "links",
+                                { resume_id: cv.id, fmt, days, approve: true },
+                                "Link created",
+                              ),
+                            );
+                        }}
+                      >
+                        Create short link
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="link"
+                      onClick={() => go("resumes/" + job.id)}
+                    >
+                      Generate a resume first
+                    </button>
+                  )}
+                </>
+              ) : (
+                noJobs
+              )}
+            </section>
+            <section className="panel form">
+              <h2>Shared links</h2>
+              {!d.links.length && (
+                <Empty>Your resumes are private by default.</Empty>
+              )}
+              {d.links.map((l) => (
+                <div key={l.id} className="panel form">
+                  <b>
+                    Resume #{l.resume_id} · {l.format} · {l.hits} views
+                  </b>
+                  <p>
+                    {l.revoked ? "Revoked" : l.active ? "Expires" : "Expired"} ·{" "}
+                    {new Date(l.expires * 1000).toLocaleDateString()}
+                  </p>
+                  {l.active && <p>{l.url}</p>}
+                  <div className="buttons">
+                    {l.active && (
+                      <button className="link" onClick={() => copy(l.url)}>
+                        Copy link
+                      </button>
+                    )}
+                    {!l.revoked &&
+                      [true, false].map((renew) => (
+                        <button
+                          className="secondary"
+                          key={String(renew)}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                renew
+                                  ? "Renew for " + days + " days?"
+                                  : "Permanently revoke this short link?",
+                              )
+                            )
+                              act("Updating", () =>
+                                mutate(
+                                  "links/" + l.id,
+                                  renew ? { days, approve: true } : {},
+                                  "Updated",
+                                ),
+                              );
+                          }}
+                        >
+                          {renew ? "Renew" : "Revoke"}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              ))}
+            </section>
+          </div>
+        );
       case "integrations":
         return (
           <div className="grid gap-5 md:grid-cols-2">
+            <section className="panel form">
+              <h2>Gmail</h2>
+              {(["gmail", "drafts"] as const).map((k) => (
+                <button
+                  key={k}
+                  className="secondary"
+                  disabled={!d.settings.configured || sample}
+                  onClick={() =>
+                    act("Connecting", async () => {
+                      location.href = (
+                        await request("google/start?kind=" + k, {})
+                      ).url;
+                    })
+                  }
+                >
+                  {d.settings[k] ? "Reconnect" : "Connect"}{" "}
+                  {k === "gmail" ? "job alerts" : "draft creation"}
+                </button>
+              ))}
+              {d.settings.gmail && (
+                <button
+                  className="primary"
+                  onClick={() =>
+                    act("Syncing", () =>
+                      mutate("gmail/sync", {}, "Inbox checked"),
+                    )
+                  }
+                >
+                  Check alerts
+                </button>
+              )}
+              {job && d.settings.drafts && (
+                <form
+                  className="form"
+                  onSubmit={(e) => {
+                    const p = form(e);
+                    if (confirm("Create this draft in Gmail?"))
+                      act("Creating draft", () =>
+                        mutate(
+                          "gmail/draft",
+                          {
+                            job_id: Number(p.job),
+                            follow_up: !!p.follow,
+                            to: p.to,
+                            confirm: true,
+                          },
+                          "Draft created",
+                        ),
+                      );
+                  }}
+                >
+                  <select name="job">
+                    {jobs.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        {j.title} · {j.company}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="email"
+                    required
+                    name="to"
+                    placeholder="Recipient email"
+                  />
+                  <label className="switch">
+                    <input type="checkbox" name="follow" />
+                    Follow-up
+                  </label>
+                  <button className="secondary">Create Gmail draft</button>
+                </form>
+              )}
+              {d.mail.map((m, i) => (
+                <div key={i}>
+                  <b>{m.category}</b>
+                  <p>{m.subject}</p>
+                  {m.links.map((l, k) => (
+                    <a
+                      key={k}
+                      href={l.url}
+                      rel="noreferrer"
+                      target="_blank"
+                      className="link"
+                    >
+                      {l.site} · {l.title}
+                    </a>
+                  ))}
+                </div>
+              ))}
+            </section>
+            <section className="panel form">
+              <h2>Source checks</h2>
+              {!d.sync.length && <p>Search job boards to run a check.</p>}
+              {d.sync.map((r) => (
+                <p key={r.source}>
+                  {r.source} · {r.ok ? r.count + " listings" : "Unavailable"} ·{" "}
+                  {date(r.recorded)}
+                </p>
+              ))}
+            </section>
             {[
               [
                 "Google Drive",
@@ -1082,7 +1606,7 @@ function Workspace({
               [
                 "AI provider",
                 d.settings.ai +
-                  " · Change AI_PROVIDER in .env to local, ollama or openai. Local ranking runs offline.",
+                  " · Local ranking stays on this server. External ranking shares skills, project text and job excerpts with the selected provider.",
               ],
               [
                 "ChatGPT connector",
@@ -1096,7 +1620,7 @@ function Workspace({
               [
                 "Job sources",
                 d.settings.boards +
-                  ". Configure JOB_BOARDS and optional IMAP settings in .env.",
+                  ". Search boards to refresh. Other sites require alert emails or a listing you add yourself.",
               ],
             ].map(([t, s], i) => (
               <section className="panel form" key={t}>
@@ -1149,7 +1673,7 @@ function Workspace({
         <nav>
           {pages.map(([key, label, Icon], i) => (
             <React.Fragment key={key}>
-              {(i === 0 || i === 6) && (
+              {(i === 0 || i === 8) && (
                 <div className="navlabel">{i ? "Account" : "Workspace"}</div>
               )}
               <button
@@ -1268,6 +1792,9 @@ function Workspace({
               ) : (
                 <>
                   <b>Recent activity</b>
+                  {d.notifications.slice(0, 4).map((n, i) => (
+                    <p key={i}>{n.text}</p>
+                  ))}
                   {!d.jobs.length && <p>No recent activity</p>}
                   {d.jobs.slice(0, 4).map((j) => (
                     <button key={j.id} onClick={() => go("details/" + j.id)}>

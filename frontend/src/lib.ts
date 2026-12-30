@@ -12,7 +12,14 @@ export type Job = {
   url: string;
   saved: boolean;
   created: string;
+  mode?: string;
+  status?: string;
+  verified?: string;
+  salary?: string;
+  requirements?: string;
   match: {
+    education_gap?: string;
+    learning_plan?: string[];
     score?: number;
     matching: string[];
     missing: string[];
@@ -41,6 +48,8 @@ export type Resume = {
   sections: Record<string, string>;
   keywords: string[];
   provider: string;
+  ats?: { coverage: number; missing: string[] };
+  changed?: string[];
   drive: Record<string, { public: boolean; webViewLink: string }>;
 };
 export type Status = {
@@ -49,6 +58,10 @@ export type Status = {
   status: string;
   created: string;
   resume_id?: number;
+  notes?: string;
+  follow_up?: string;
+  result?: string;
+  application_date?: string;
 };
 export type State = {
   jobs: Job[];
@@ -63,7 +76,60 @@ export type State = {
     education: string;
     experience: string;
   };
+  links: {
+    id: string;
+    url: string;
+    format: string;
+    provider: string;
+    hits: number;
+    active: boolean;
+    revoked: boolean;
+    expires: number;
+    resume_id: number;
+  }[];
+  queue: {
+    record_id: string;
+    name: string;
+    message: string;
+    link?: string;
+    title: string;
+    company: string;
+    state: string;
+    url: string;
+    sample: boolean;
+    length: number;
+    recorded: string;
+  }[];
+  stats: {
+    discovered: number;
+    shortlisted: number;
+    resumes: number;
+    prepared: number;
+    sent: number;
+    applied: number;
+    interview_percent: number;
+    by_company: Record<string, number>;
+  };
+  notifications: { text: string }[];
+  schedule: {
+    enabled: boolean;
+    alerts: boolean;
+    hour: number;
+    reminders: boolean;
+  };
+  mail: {
+    subject: string;
+    category: string;
+    links: { title: string; url: string; site: string }[];
+  }[];
+  sync: { source: string; count: number; ok: boolean; recorded: string }[];
+  tasks: { action: string; status: string }[];
   settings: {
+    member: boolean;
+    gmail: boolean;
+    drafts: boolean;
+    storage: string;
+    workers: boolean;
     demo: boolean;
     drive: boolean;
     configured: boolean;
@@ -106,7 +172,7 @@ export async function request(
   body?: unknown,
   method = body === undefined ? "GET" : "POST",
   token = "",
-) {
+): Promise<any> {
   const file = body instanceof FormData;
   const r = await fetch("/api/" + path, {
     method,
@@ -119,5 +185,17 @@ export async function request(
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(data.detail || "Request failed. Please retry.");
+  if (data.task) {
+    for (let i = 0; i < 150; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const result = await request("tasks/" + data.task);
+      if (result.status === "complete") return result.result;
+      if (result.status === "failed")
+        throw Error(
+          "Task failed. Check the account settings and integration permissions.",
+        );
+    }
+    throw Error("Still queued. Check the task status in Account Settings.");
+  }
   return data;
 }

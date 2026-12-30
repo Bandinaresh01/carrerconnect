@@ -2,28 +2,53 @@
 
 import base64
 import functools
+import hashlib
 import secrets
+from contextvars import ContextVar
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 import anyio
 import jwt
 from mcp.server import MCPServer
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field, PositiveInt, StrictBool
+from sqlalchemy import select
 from starlette.responses import JSONResponse
 
 from backend.app.config import settings
-from backend.app.db import Job, Resume, require, transaction
+from backend.app.db import Account, Job, Resume, Session, records, require, transaction
 from backend.app.integrations.drive import publish
 from backend.app.schemas import Short, candidate
-from backend.app.services import contacts, jobs, matching, parsing, referrals, resumes
+from backend.app.services import (
+    analytics,
+    contacts,
+    jobs,
+    matching,
+    parsing,
+    referrals,
+    resumes,
+    sharing,
+)
+from backend.app.tenancy import identity
 
 RESOURCE = settings.base_url + "/mcp"
+principal = ContextVar("principal", default=None)
 SCOPE = "careerconnect"
+
+
+def member(column, value):
+    with Session.begin() as db:
+        u = db.scalar(
+            select(Account).where(column == value, Account.verified.is_(True))
+        )
+        return (u.id, u.permission) if u else None
+
+
 Upload = Annotated[
     str,
     Field(
@@ -52,7 +77,11 @@ class OwnerVerifier(TokenVerifier):
     async def verify_token(self, token):
         try:
             data = await anyio.to_thread.run_sync(self.decode, token)
-            if data["sub"] != settings.mcp_subject:
+            if data[
+                "sub"
+            ] != settings.mcp_subject and not await anyio.to_thread.run_sync(
+                member, Account.subject, data["sub"]
+            ):
                 return None
             return AccessToken(
                 token=token,
@@ -75,7 +104,7 @@ mcp = MCPServer(
         issuer_url=oauth,
         resource_server_url=RESOURCE,
         required_scopes=[SCOPE],
-        scopes_supported=[SCOPE],
+        scopes_supported=[SCOPE, "careerconnect.write", "careerconnect.share"],
         validate_token_resource=True,
     )
     if oauth
@@ -90,7 +119,45 @@ def expose(*, write=False, external=False, destructive=False):
         @functools.wraps(fn)
         def safe(*args, **kwargs):
             try:
-                return fn(*args, **kwargs)
+                access = principal.get()
+                if oauth:
+                    token = get_access_token()
+                    if token and token.subject:
+                        found = (
+                            ("owner", "share")
+                            if token.subject == settings.mcp_subject
+                            else member(Account.subject, token.subject)
+                        )
+                        if found:
+                            access = (
+                                found[0],
+                                "share"
+                                if "careerconnect.share" in token.scopes
+                                else "write"
+                                if "careerconnect.write" in token.scopes
+                                else "read",
+                            )
+                if not access:
+                    raise ValueError("Account authorization required")
+                uid, scope = access
+                if write and (
+                    scope == "read"
+                    or (
+                        fn.__name__
+                        in {
+                            "create_resume_short_link",
+                            "revoke_resume_short_link",
+                            "upload_resume_to_google_drive",
+                        }
+                        and scope != "share"
+                    )
+                ):
+                    raise ValueError("Insufficient connector permissions")
+                ctx = identity.set(uid)
+                try:
+                    return fn(*args, **kwargs)
+                finally:
+                    identity.reset(ctx)
             except ValueError as exc:
                 if type(exc) is ValueError:
                     raise
@@ -137,13 +204,24 @@ def search_jobs(
     query: str = "",
     location: str = "",
     refresh: bool = True,
+    level: Literal["", "Fresher", "0–2 years", "Internship", "Entry level"] = "",
+    mode: Literal["", "Hybrid", "Remote", "On-site"] = "",
+    offset: Annotated[int, Field(ge=0)] = 0,
     limit: Annotated[int, Field(ge=1, le=50)] = 10,
 ) -> dict[str, Any]:
     """Discover and store ranked jobs. Set refresh false for stored jobs only. Use short role keywords."""
     with transaction() as db:
         result = jobs.search(
             db,
-            jobs.Search(query=query, location=location, refresh=refresh, limit=limit),
+            jobs.Search(
+                query=query,
+                location=location,
+                refresh=refresh,
+                limit=limit,
+                offset=offset,
+                level=level,
+                mode=mode,
+            ),
         )
         for item in result["jobs"]:
             item.pop("description")
@@ -242,14 +320,20 @@ def find_company_connections(company: Short) -> dict[str, Any]:
 
 @expose()
 def generate_referral_message(
-    job_id: PositiveInt, contact_id: PositiveInt, resume_id: PositiveInt | None = None
+    job_id: PositiveInt,
+    contact_id: PositiveInt,
+    resume_id: PositiveInt | None = None,
+    link_id: str = "",
 ) -> dict[str, Any]:
     """Draft a referral request of at most 200 characters for manual review. Never sends it."""
     with transaction() as db:
         return referrals.referral(
             db,
             referrals.Referral(
-                job_id=job_id, contact_id=contact_id, resume_id=resume_id
+                job_id=job_id,
+                contact_id=contact_id,
+                resume_id=resume_id,
+                link_id=link_id,
             ),
         )
 
@@ -259,6 +343,69 @@ def get_job_application_history(job_id: PositiveInt | None = None) -> dict[str, 
     """Return newest-first status events and linked resume IDs for one job or all jobs."""
     with transaction() as db:
         return {"history": referrals.history(db, job_id)}
+
+
+@expose(write=True, external=True, destructive=True)
+def create_resume_short_link(
+    resume_id: PositiveInt,
+    format: Literal["pdf", "docx"] = "pdf",
+    days: Annotated[int, Field(ge=1, le=365)] = 14,
+    approve: StrictBool = False,
+    confirm_upload: StrictBool = False,
+) -> dict[str, Any]:
+    """After explicit sharing consent, issue a temporary bearer link. Set confirm_upload only with separate private upload approval for the configured provider."""
+    with transaction() as db:
+        if not approve:
+            raise ValueError("Explicit sharing consent required")
+        sharing.origin()
+        if confirm_upload:
+            sharing.upload(db, resume_id, format, True)
+        return sharing.create(db, resume_id, format, days, approve)
+
+
+@expose(write=True, destructive=True)
+def revoke_resume_short_link(
+    link_id: Short, confirm: StrictBool = False
+) -> dict[str, Any]:
+    """Revoke an existing link permanently after confirmation."""
+    if not confirm:
+        raise ValueError("Confirm revocation")
+    with transaction() as db:
+        return sharing.change(db, link_id)
+
+
+@expose(write=True)
+def prepare_linkedin_invitation(
+    job_id: PositiveInt,
+    contact_id: PositiveInt,
+    resume_id: PositiveInt | None = None,
+    link_id: str = "",
+) -> dict[str, Any]:
+    """Save a validated draft for manual review. Never sends anything."""
+    with transaction() as db:
+        return referrals.prepare(
+            db,
+            referrals.Referral(
+                job_id=job_id,
+                contact_id=contact_id,
+                resume_id=resume_id,
+                link_id=link_id,
+            ),
+        )
+
+
+@expose()
+def get_invitation_queue() -> dict[str, Any]:
+    """Read recent prepared and manually completed invitations."""
+    with transaction() as db:
+        return {"queue": records(db, "invitation")}
+
+
+@expose()
+def get_application_statistics() -> dict[str, Any]:
+    """Read current career analytics for the connected candidate."""
+    with transaction() as db:
+        return analytics.stats(db)
 
 
 transport = mcp.streamable_http_app(
@@ -279,8 +426,21 @@ transport = mcp.streamable_http_app(
 async def endpoint(scope, receive, send):
     if not oauth and scope["type"] == "http":
         auth = dict(scope["headers"]).get(b"authorization", b"")
-        if not secrets.compare_digest(auth, b"Bearer " + settings.mcp_token.encode()):
+        access = None
+        if secrets.compare_digest(auth, b"Bearer " + settings.mcp_token.encode()):
+            access = ("owner", "share")
+        elif auth.startswith(b"Bearer "):
+            access = await anyio.to_thread.run_sync(
+                member, Account.connector, hashlib.sha256(auth[7:]).hexdigest()
+            )
+        if not access:
             return await JSONResponse(
                 {"error": "Unauthorized"}, 401, headers={"WWW-Authenticate": "Bearer"}
             )(scope, receive, send)
+        ctx = principal.set(access)
+        try:
+            await transport(scope, receive, send)
+        finally:
+            principal.reset(ctx)
+        return
     await transport(scope, receive, send)

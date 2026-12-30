@@ -19,25 +19,41 @@ from ..services.resumes import TYPES
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 
 
-def cipher():
-    return Fernet(settings.token_key)
+def cipher(db):
+    import base64
+    import hmac
+
+    tenant = db.info.get("tenant")
+    if not tenant:
+        return Fernet(settings.token_key)
+    raw = hmac.digest(
+        settings.token_key.encode(), ("vault:" + tenant).encode(), "sha256"
+    )
+    return Fernet(base64.urlsafe_b64encode(raw))
 
 
 def put(db, key, value):
     db.merge(
-        Vault(key=key, value=cipher().encrypt(json.dumps(value).encode()).decode())
+        Vault(key=key, value=cipher(db).encrypt(json.dumps(value).encode()).decode())
     )
 
 
 def read(db, key):
-    return json.loads(cipher().decrypt(require(db, Vault, key).value))
+    return json.loads(cipher(db).decrypt(require(db, Vault, key).value))
 
 
 def configured():
     return bool(settings.google_client_id and settings.google_client_secret)
 
 
-def flow(verifier):
+SCOPES = {
+    "google": SCOPE,
+    "gmail": "https://www.googleapis.com/auth/gmail.readonly",
+    "drafts": "https://www.googleapis.com/auth/gmail.compose",
+}
+
+
+def flow(verifier, kind="google"):
     if not configured():
         raise ValueError("Set Google OAuth credentials in .env first")
     config = {
@@ -50,18 +66,22 @@ def flow(verifier):
     }
     return Flow.from_client_config(
         config,
-        scopes=[SCOPE],
+        scopes=[SCOPES[kind]],
         code_verifier=verifier,
         redirect_uri=settings.base_url + "/api/google/callback",
     )
 
 
-def start(db):
+def start(db, kind="google"):
     verifier = secrets.token_urlsafe(60)
-    url, state = flow(verifier).authorization_url(
+    url, state = flow(verifier, kind).authorization_url(
         access_type="offline", prompt="consent"
     )
-    put(db, "oauth", dict(state=state, verifier=verifier, expires=time.time() + 600))
+    put(
+        db,
+        "oauth",
+        dict(kind=kind, state=state, verifier=verifier, expires=time.time() + 600),
+    )
     return url
 
 
@@ -71,19 +91,22 @@ def finish(db, state, code):
         state.encode(), value["state"].encode()
     ):
         raise ValueError("Expired or invalid Google sign-in")
-    auth = flow(value["verifier"])
+    kind = value["kind"]
+    auth = flow(value["verifier"], kind)
     auth.fetch_token(code=code, timeout=20)
-    put(db, "google", json.loads(auth.credentials.to_json()))
+    put(db, kind, json.loads(auth.credentials.to_json()))
     db.delete(require(db, Vault, "oauth"))
 
 
-def service(db):
-    if not db.get(Vault, "google"):
+def service(db, kind="google"):
+    if not db.get(Vault, kind):
         raise ValueError("Connect Google Drive in Integrations first")
-    cred = Credentials.from_authorized_user_info(read(db, "google"), [SCOPE])
+    cred = Credentials.from_authorized_user_info(read(db, kind), [SCOPES[kind]])
     if not cred.valid:
         cred.refresh(Request())
-        put(db, "google", json.loads(cred.to_json()))
+        put(db, kind, json.loads(cred.to_json()))
+    if kind != "google":
+        return build("gmail", "v1", credentials=cred, cache_discovery=False)
     return build("drive", "v3", credentials=cred, cache_discovery=False)
 
 
@@ -121,13 +144,41 @@ def publish(db, resume_id, fmt, *, confirm_upload=False, confirm_public=False):
         item = files.create(
             body=body, media_body=media, fields="id,name,webViewLink,mimeType,shared"
         ).execute()
-        item["public"] = False
+        item.update(
+            provider="drive",
+            version=row.version,
+            job_id=row.job_id,
+            created=row.created,
+            size=len(getattr(row, fmt)),
+            original=item.get("webViewLink"),
+            public=False,
+        )
     if confirm_public and not item["public"]:
-        drive.permissions().create(
-            fileId=item["id"],
-            body={"type": "anyone", "role": "reader", "allowFileDiscovery": False},
-            fields="id",
-        ).execute()
+        permission = (
+            drive.permissions()
+            .create(
+                fileId=item["id"],
+                body={"type": "anyone", "role": "reader", "allowFileDiscovery": False},
+                fields="id",
+            )
+            .execute()
+        )
+        item["permission"] = (
+            permission.get("id") if isinstance(permission, dict) else None
+        )
         item["public"] = True
+    row.drive = {**row.drive, fmt: item}
+    return item
+
+
+def revoke(db, resume_id, fmt):
+    row = require(db, Resume, resume_id)
+    item = dict(row.drive.get(fmt, {}))
+    if not item.get("permission"):
+        raise ValueError("Manage older permissions directly in Drive")
+    service(db).permissions().delete(
+        fileId=item["id"], permissionId=item["permission"]
+    ).execute()
+    item.update(public=False, permission=None)
     row.drive = {**row.drive, fmt: item}
     return item

@@ -81,8 +81,36 @@ def analyze(data, p, prefs):
         location.casefold() in data["location"].casefold()
         for location in prefs["locations"]
     )
+    requirement = re.search(
+        r"\b(?:ph\.?d|doctorate|master.s?|bachelor.s?|b\.?tech|m\.?tech|degree)\b",
+        data["description"],
+        re.I,
+    )
+    education = p.get("education", "")
+    education_gap = ""
+    if requirement:
+        term = requirement[0].lower()
+        pattern = (
+            r"ph\.?d|doctorate"
+            if term.startswith(("ph", "doc"))
+            else (
+                r"master|m\.?tech|m\.?sc|ph\.?d"
+                if term.startswith("m")
+                else r"b\.?tech|bachelor|degree|b\.?sc|master|b\.?e\b"
+            )
+        )
+        if not re.search(pattern, education, re.I):
+            education_gap = (
+                "Check education requirement — " + requirement[0] + " was not verified."
+            )
+    plan = [
+        f"Week {i + 1} · Learn {skill} basics, then build a small {data['title']} example and document one test."
+        for i, skill in enumerate(missing[:6])
+    ]
     parts = {
-        "skills": round(65 * len(matched) / max(1, len(skills))),
+        "projects": 10 if projects else 0,
+        "education": 0 if education_gap else 10 if requirement else 5,
+        "skills": round(45 * len(matched) / max(1, len(skills))),
         "role": 15 * int(role),
         "location": 10 * int(loc),
         "experience": 0 if gap else 10 if exp and exp != "Not listed" else 5,
@@ -105,6 +133,8 @@ def analyze(data, p, prefs):
         projects=projects,
         experience_gap=gap,
         reason=reason,
+        education_gap=education_gap,
+        learning_plan=plan,
         breakdown=parts,
     )
 

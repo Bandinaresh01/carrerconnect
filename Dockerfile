@@ -9,13 +9,14 @@ RUN npm run build
 FROM scratch AS release
 COPY backend/ /release/backend/
 COPY mcp_server/ /release/mcp_server/
+COPY scripts/manage_account.py /release/scripts/
 COPY alembic.ini /release/
 COPY --from=ui /ui/dist/ /release/frontend/dist/
 
 FROM python:3.12-slim-bookworm
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/* && useradd -m career
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core && rm -rf /var/lib/apt/lists/* && useradd -m career && mkdir -p /app/storage && chown career:career /app/storage
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY --from=release --chown=career:career /release/ ./

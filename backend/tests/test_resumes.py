@@ -46,3 +46,12 @@ def test_projects_preserve_evidence():
     projects = snapshot["sections"]["projects"]
     assert projects.startswith("Python parser\nRead 20 files")
     assert len(projects.split("\n\n")) == 4
+
+
+def test_resume_coverage(client):
+    first = version(client)
+    assert first["ats"]["matched"] == ["Python"]
+    assert "Java" in first["ats"]["missing"]
+    assert version(client)["changed"] == []
+    match = client.get("/api/jobs/1").json()["match"]
+    assert len(match["breakdown"]) == 6 and match["learning_plan"]

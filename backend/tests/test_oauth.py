@@ -53,7 +53,7 @@ def exercise():
         assert metadata["resource"] == claims["aud"]
         assert metadata["authorization_servers"] == [issuer]
 
-        def call(**changes):
+        def call(tool=None, **changes):
             token = jwt.encode({**claims, **changes}, key, algorithm="ES256")
             return client.post(
                 "/mcp",
@@ -61,14 +61,38 @@ def exercise():
                     "Authorization": "Bearer " + token,
                     "Accept": "application/json, text/event-stream",
                 },
-                json={"jsonrpc": "2.0", "method": "tools/list", "params": {}, "id": 1},
+                json={
+                    "jsonrpc": "2.0",
+                    "method": "tools/call" if tool else "tools/list",
+                    "params": {"name": tool, "arguments": {"refresh": False}}
+                    if tool
+                    else {},
+                    "id": 1,
+                },
             )
 
         assert call(sub="someone-else").status_code == 401
         assert call(aud=origin + "/other").status_code == 401
         assert call(exp=now - 10).status_code == 401
         assert call(scope="other").status_code == 403
-        assert len(call().json()["result"]["tools"]) == 12
+        assert len(call().json()["result"]["tools"]) == 17
+        from sqlalchemy import create_engine
+        from sqlalchemy.pool import StaticPool
+
+        from backend.app.db import Base, Session
+
+        engine = create_engine(
+            "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
+        )
+        Base.metadata.create_all(engine)
+        Session.configure(bind=engine)
+        assert call("search_jobs").json()["result"]["isError"]
+        assert (
+            call("search_jobs", scope="careerconnect careerconnect.write").json()[
+                "result"
+            ]["structuredContent"]["jobs"]
+            == []
+        )
 
 
 if __name__ == "__main__":

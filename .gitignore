@@ -11,3 +11,9 @@ dist/
 storage/*
 !storage/.gitkeep
 *.db*
+*.dump
+*.dump.partial
+*.eml
+*.pem
+pg_service.conf
+celerybeat-schedule*
