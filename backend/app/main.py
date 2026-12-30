@@ -20,6 +20,7 @@ from fastapi import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import EmailStr, Field, PositiveInt, StrictBool
 from sqlalchemy import select
@@ -55,6 +56,15 @@ from .tenancy import identity
 from .worker import schedule, submit
 
 app = FastAPI(title="CareerConnect AI", docs_url=None, redoc_url=None, openapi_url=None)
+CORS_ORIGINS = [origin.strip() for origin in settings.cors_allowed_origins.split(",") if origin.strip()]
+if CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-CareerConnect"],
+    )
 log = logging.getLogger("uvicorn.error")
 for name in (
     "httpx",
@@ -101,7 +111,7 @@ async def guard(req: Request, call_next):
             return error(413, "Maximum upload size is 5 MiB")
         if (
             settings.production
-            and req.headers.get("origin", settings.base_url) != settings.base_url
+            and req.headers.get("origin", settings.base_url) not in {settings.base_url, *CORS_ORIGINS}
         ):
             return error(403, "Untrusted origin")
         if req.headers.get("x-careerconnect") != "1":
@@ -225,7 +235,7 @@ def login(response: Response):
         Fernet(settings.token_key).encrypt(session_identity()).decode(),
         httponly=True,
         secure=settings.base_url.startswith("https:"),
-        samesite="lax",
+        samesite="none" if CORS_ORIGINS else "lax",
         max_age=43200,
     )
     return {"ok": True}
