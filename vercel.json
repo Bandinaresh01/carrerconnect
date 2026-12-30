@@ -1,0 +1,33 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm --prefix frontend ci",
+  "buildCommand": "npm --prefix frontend run build",
+  "outputDirectory": "frontend/dist",
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/api/$1"
+    },
+    {
+      "source": "/r/(.*)",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/r/$1"
+    },
+    {
+      "source": "/mcp",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/mcp"
+    },
+    {
+      "source": "/mcp/(.*)",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/mcp/$1"
+    },
+    {
+      "source": "/health",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/health"
+    },
+    {
+      "source": "/ready",
+      "destination": "https://REPLACE-WITH-RENDER-SERVICE.onrender.com/ready"
+    }
+  ]
+}

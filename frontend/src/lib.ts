@@ -178,6 +178,8 @@ export function ago(s: string) {
       ? h + "h ago"
       : Math.floor(h / 24) + "d ago";
 }
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "";
+
 export async function request(
   path: string,
   body?: unknown,
@@ -185,8 +187,9 @@ export async function request(
   token = "",
 ): Promise<any> {
   const file = body instanceof FormData;
-  const r = await fetch("/api/" + path, {
+  const r = await fetch(API_BASE_URL + "/api/" + path, {
     method,
+    credentials: "include",
     body: file ? body : JSON.stringify(body),
     headers: {
       "X-CareerConnect": "1",

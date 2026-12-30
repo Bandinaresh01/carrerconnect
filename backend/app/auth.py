@@ -143,7 +143,7 @@ def issue(db, user, response, req, code):
         token,
         httponly=True,
         secure=settings.base_url.startswith("https:"),
-        samesite="lax",
+        samesite="none" if settings.cors_allowed_origins else "lax",
         max_age=43200,
     )
     return {"ok": True}

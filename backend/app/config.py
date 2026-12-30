@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     demo: bool = False
     database_url: str = "sqlite:///storage/career.db"
     base_url: str = "http://localhost:3000"
+    cors_allowed_origins: str = ""
     ai_provider: Literal["local", "ollama", "openai"] = "local"
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b"
@@ -59,6 +60,10 @@ class Settings(BaseSettings):
         from cryptography.fernet import Fernet
 
         Fernet(self.token_key)
+        if self.database_url.startswith("postgres://"):
+            self.database_url = self.database_url.replace("postgres://", "postgresql+psycopg://", 1)
+        elif self.database_url.startswith("postgresql://"):
+            self.database_url = self.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
         for value in (self.short_origin, self.base_url):
             if value:
                 parts = urlsplit(value)
@@ -145,8 +150,6 @@ def load_settings():
             "app_token",
             "mcp_token",
             "token_key",
-            "database_url",
-            "redis_url",
             "smtp_password",
             "imap_password",
             "google_client_secret",

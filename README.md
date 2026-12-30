@@ -1,6 +1,6 @@
 # CareerConnect AI
 
-A React and FastAPI application for managing a job search, tailoring a resume from reviewed facts and preparing referrals. This release extends the original owner workspace. New accounts provision automatically. [Delivery checklist](CHECKLIST.md) · [Architecture, security, testing and integration report](REPORT.md) · [Production runbook](PRODUCTION.md) · [MCP setup](mcp_server/README.md)
+A React and FastAPI application for managing a job search, tailoring a resume from reviewed facts and preparing referrals. This release extends the original owner workspace. New accounts provision automatically. [Delivery checklist](CHECKLIST.md) · [Architecture, security, testing and integration report](REPORT.md) · [Production runbook](PRODUCTION.md) · [MCP setup](mcp_server/README.md) · [Vercel + Render deployment](deploy/VERCEL_RENDER.md)
 
 ## LinkedIn
 
