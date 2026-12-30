@@ -2,14 +2,14 @@ databases:
   - name: careerconnect-db
     databaseName: careerconnect
     user: careerconnect
-    plan: basic-256mb
+    plan: 0.1c-256mb
     region: singapore
     ipAllowList: []
 
 services:
   - type: keyvalue
     name: careerconnect-redis
-    plan: starter
+    plan: 256mb
     region: singapore
     maxmemoryPolicy: noeviction
     ipAllowList: []
@@ -17,7 +17,7 @@ services:
   - type: web
     name: careerconnect-api
     runtime: python
-    plan: starter
+    plan: 0.5c-512mb
     region: singapore
     buildCommand: pip install -r backend/requirements.txt
     startCommand: alembic upgrade head && uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
@@ -33,8 +33,6 @@ services:
       - key: REGISTRATION
         value: "true"
       - key: BASE_URL
-        sync: false
-      - key: CORS_ALLOWED_ORIGINS
         sync: false
       - key: DATABASE_URL
         fromDatabase:
@@ -59,7 +57,7 @@ services:
   - type: worker
     name: careerconnect-worker
     runtime: python
-    plan: starter
+    plan: 0.5c-512mb
     region: singapore
     buildCommand: pip install -r backend/requirements.txt
     startCommand: celery -A backend.app.worker:celery worker --concurrency=2 -l WARNING
@@ -96,7 +94,7 @@ services:
   - type: worker
     name: careerconnect-beat
     runtime: python
-    plan: starter
+    plan: 0.5c-512mb
     region: singapore
     buildCommand: pip install -r backend/requirements.txt
     startCommand: celery -A backend.app.worker:celery beat -s /tmp/celerybeat-schedule -l WARNING
