@@ -60,6 +60,10 @@ class Settings(BaseSettings):
         from cryptography.fernet import Fernet
 
         Fernet(self.token_key)
+        if self.database_url.startswith("postgres://"):
+            self.database_url = self.database_url.replace("postgres://", "postgresql+psycopg://", 1)
+        elif self.database_url.startswith("postgresql://"):
+            self.database_url = self.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
         for value in (self.short_origin, self.base_url):
             if value:
                 parts = urlsplit(value)
